@@ -1,6 +1,17 @@
+import base64
 from dataclasses import fields
 
-from pi_remote.api_json import MAX_MESSAGE_TEXT, page_json, parse_message_body, parse_paging, summary_json
+from pi_remote.api_json import (
+    MAX_ATTACHMENT_BYTES,
+    MAX_MESSAGE_TEXT,
+    AttachmentBody,
+    MessageBody,
+    page_json,
+    parse_attachment_body,
+    parse_message_body,
+    parse_paging,
+    summary_json,
+)
 from pi_remote.read_model import EventPage, EventView, SessionSummary
 
 
@@ -64,9 +75,79 @@ def test_parse_paging_rejects_zero_limit():
 
 
 def test_message_body_valid():
-    assert parse_message_body({"text": "hello"}) == ("hello", None)
-    assert parse_message_body({"text": "  hello  "}) == ("  hello  ", None)
-    assert parse_message_body({"text": "x" * MAX_MESSAGE_TEXT}) == ("x" * MAX_MESSAGE_TEXT, None)
+    assert parse_message_body({"text": "hello"}) == (MessageBody("hello"), None)
+    assert parse_message_body({"text": "  hello  "}) == (MessageBody("  hello  "), None)
+    assert parse_message_body({"text": "x" * MAX_MESSAGE_TEXT}) == (MessageBody("x" * MAX_MESSAGE_TEXT), None)
+
+
+def test_message_body_image_only_valid():
+    assert parse_message_body({"text": "", "attachments": ["a1", "a2"]}) == (
+        MessageBody("", ["a1", "a2"]), None)
+    assert parse_message_body({"attachments": ["a1"]}) == (MessageBody("", ["a1"]), None)
+
+
+def test_message_body_empty_attachments_is_text_only():
+    assert parse_message_body({"text": "hi", "attachments": []}) == (MessageBody("hi"), None)
+
+
+def test_message_body_attachment_shape_violations():
+    assert parse_message_body({"text": "hi", "attachments": "no"}) == (None, "invalid_attachments")
+    assert parse_message_body({"text": "hi", "attachments": None}) == (None, "invalid_attachments")
+    assert parse_message_body({"text": "hi", "attachments": [""]}) == (None, "invalid_attachments")
+    assert parse_message_body({"text": "hi", "attachments": [1]}) == (None, "invalid_attachments")
+    assert parse_message_body(
+        {"text": "hi", "attachments": [f"a{i}" for i in range(9)]}
+    ) == (None, "invalid_attachments")
+    eight = parse_message_body(
+        {"text": "hi", "attachments": [f"a{i}" for i in range(8)]}
+    )[0]
+    assert eight.attachments == [f"a{i}" for i in range(8)]
+
+
+def test_message_body_text_cap_applies_with_refs():
+    assert parse_message_body(
+        {"text": "x" * (MAX_MESSAGE_TEXT + 1), "attachments": ["a1"]}
+    ) == (None, "invalid_text")
+
+
+def test_attachment_body_valid():
+    encoded = base64.b64encode(b"jpeg-bytes").decode()
+    assert parse_attachment_body({"data_url": f"data:image/jpeg;base64,{encoded}"}) == (
+        AttachmentBody("image/jpeg", b"jpeg-bytes"), None)
+    assert parse_attachment_body(
+        {"data_url": f"data:image/png;base64,{encoded}"}
+    )[0].mime_type == "image/png"
+    assert parse_attachment_body(
+        {"data_url": f"data:image/webp;base64,{encoded}"}
+    )[0].mime_type == "image/webp"
+
+
+def test_attachment_body_missing_is_invalid_body():
+    assert parse_attachment_body(None) == (None, "invalid_body")
+    assert parse_attachment_body([]) == (None, "invalid_body")
+    assert parse_attachment_body({}) == (None, "invalid_body")
+    assert parse_attachment_body({"data_url": None}) == (None, "invalid_body")
+
+
+def test_attachment_body_invalid_shape():
+    encoded = base64.b64encode(b"x").decode()
+    assert parse_attachment_body({"data_url": 5}) == (None, "invalid_attachment")
+    assert parse_attachment_body({"data_url": "not-a-data-url"}) == (None, "invalid_attachment")
+    assert parse_attachment_body(
+        {"data_url": f"data:image/gif;base64,{encoded}"}
+    ) == (None, "invalid_attachment")
+    assert parse_attachment_body(
+        {"data_url": f"data:image/jpeg;base64,{encoded}!"}
+    ) == (None, "invalid_attachment")
+    assert parse_attachment_body({"data_url": "data:image/jpeg;base64,"}) == (
+        None, "invalid_attachment")
+
+
+def test_attachment_body_too_large():
+    encoded = base64.b64encode(b"x" * (MAX_ATTACHMENT_BYTES + 1)).decode()
+    assert parse_attachment_body(
+        {"data_url": f"data:image/jpeg;base64,{encoded}"}
+    ) == (None, "attachment_too_large")
 
 
 def test_message_body_empty_and_whitespace_invalid():

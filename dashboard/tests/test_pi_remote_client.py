@@ -1,3 +1,6 @@
+import base64
+import hashlib
+import json
 from dataclasses import replace
 
 import pytest
@@ -83,6 +86,7 @@ def _count(store, table):
 def test_delete_session_removes_the_session_and_everything_captured_for_it(env):
     _ended_session(env)
     _capture(env)
+    attachment_id = env["store"].attachments.insert("s1", "image/jpeg", b"x", 1050)
     command = env["client"].queue.enqueue(("s1", "i1"), "abort", {}, 1100)
     env["store"].commands.record(command, ("s1", "i1"))
 
@@ -91,6 +95,7 @@ def test_delete_session_removes_the_session_and_everything_captured_for_it(env):
     assert env["store"].sessions.get("s1", "i1") is None
     assert _count(env["store"], "pi_events") == 0
     assert _count(env["store"], "pi_prompts") == 0
+    assert env["store"].attachments.get(attachment_id) is None
     assert env["store"].commands.get(command.command_id) is None
     assert env["client"].queue.take(("s1", "i1"), 1200, 0) == []
 
@@ -303,3 +308,117 @@ def test_send_after_restart_does_not_reuse_stored_ids(tmp_path):
         bus.close()
         store.close()
     assert sent[0] != sent[1]
+
+
+def _upload_body():
+    return {"data_url": "data:image/jpeg;base64," + base64.b64encode(b"jpeg").decode()}
+
+
+def test_upload_attachment_stores_and_returns_identity(env):
+    env["handler"].handle("POST", "/v1/hello", _hello_body(), 1000)
+    result, error = env["client"].upload_attachment("s1", _upload_body())
+    assert error is None
+    assert result["mime_type"] == "image/jpeg"
+    assert result["size_bytes"] == 4
+    row = env["store"].attachments.get(result["id"])
+    assert row["session_id"] == "s1"
+    assert row["data"] == b"jpeg"
+
+
+def test_upload_attachment_unknown_session(env):
+    assert env["client"].upload_attachment("nope", _upload_body()) == (None, "unknown_session")
+
+
+def test_upload_attachment_accepts_an_ended_session(env):
+    _ended_session(env)
+    result, error = env["client"].upload_attachment("s1", _upload_body())
+    assert error is None
+    assert result is not None
+
+
+def test_upload_attachment_typed_errors_store_nothing(env):
+    env["handler"].handle("POST", "/v1/hello", _hello_body(), 1000)
+    assert env["client"].upload_attachment("s1", None) == (None, "invalid_body")
+    assert env["client"].upload_attachment("s1", {"data_url": "nope"}) == (None, "invalid_attachment")
+    assert _count(env["store"], "pi_attachments") == 0
+
+
+def test_upload_attachment_rate_bucket_is_separate_from_sends(env):
+    env["handler"].handle("POST", "/v1/hello", _hello_body(), 1000)
+    for _ in range(10):
+        result, error = env["client"].upload_attachment("s1", _upload_body())
+        assert error is None
+        assert result is not None
+    assert env["client"].upload_attachment("s1", _upload_body()) == (None, "rate_limited")
+    command_id, error = env["client"].send_command(("s1", "i1"), "abort", {})
+    assert error is None
+
+
+def test_send_message_images_requires_a_live_session(env):
+    env["store"].sessions.upsert(hello(), 1000)
+    command_id, error = env["client"].send_command(
+        ("s1", "i1"), "send_message_images", {"text": "look", "attachments": ["a1"]}
+    )
+    assert command_id is None
+    assert error == "pi_session_offline"
+
+
+def test_send_message_images_unknown_ref(env):
+    env["handler"].handle("POST", "/v1/hello", _hello_body(), 1000)
+    command_id, error = env["client"].send_command(
+        ("s1", "i1"), "send_message_images", {"text": "look", "attachments": ["missing"]}
+    )
+    assert command_id is None
+    assert error == "attachment_not_found"
+
+
+def test_send_message_images_cross_session_ref_is_not_found(env):
+    env["handler"].handle("POST", "/v1/hello", _hello_body(), 1000)
+    attachment_id = env["store"].attachments.insert("s2", "image/jpeg", b"x", 1000)
+    command_id, error = env["client"].send_command(
+        ("s1", "i1"), "send_message_images", {"text": "look", "attachments": [attachment_id]}
+    )
+    assert command_id is None
+    assert error == "attachment_not_found"
+
+
+def test_send_message_images_valid_ref_delivers_args(env):
+    env["handler"].handle("POST", "/v1/hello", _hello_body(), 1000)
+    attachment_id = env["store"].attachments.insert("s1", "image/jpeg", b"x", 1000)
+    command_id, error = env["client"].send_command(
+        ("s1", "i1"), "send_message_images", {"text": "look", "attachments": [attachment_id]}
+    )
+    assert error is None
+    poll = env["handler"].handle("POST", "/v1/commands/poll", _commands_poll_body(), 1000)
+    assert poll.status == 200
+    command = poll.payload["commands"][0]
+    assert command["kind"] == "send_message_images"
+    assert command["args"] == {"text": "look", "attachments": [attachment_id]}
+
+
+def test_send_message_images_bad_args_shape(env):
+    env["handler"].handle("POST", "/v1/hello", _hello_body(), 1000)
+    for args in (
+        {"text": "hi"},
+        {"text": "hi", "attachments": []},
+        {"text": "hi", "attachments": "no"},
+        {"text": "hi", "attachments": [""]},
+        {"text": "hi", "attachments": [f"a{i}" for i in range(9)]},
+    ):
+        command_id, error = env["client"].send_command(("s1", "i1"), "send_message_images", args)
+        assert command_id is None
+        assert error == "invalid_attachments"
+
+
+def test_send_message_images_audit_digest_covers_refs(env):
+    env["handler"].handle("POST", "/v1/hello", _hello_body(), 1000)
+    attachment_id = env["store"].attachments.insert("s1", "image/jpeg", b"x", 1000)
+    args = {"text": "look", "attachments": [attachment_id]}
+    command_id, error = env["client"].send_command(("s1", "i1"), "send_message_images", args)
+    assert error is None
+    row = env["store"].commands.get(command_id)
+    assert row["kind"] == "send_message_images"
+    digest = hashlib.sha256(
+        json.dumps(args, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    assert row["args_digest"] == digest

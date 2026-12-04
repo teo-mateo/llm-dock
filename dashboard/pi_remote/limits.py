@@ -1,6 +1,8 @@
 import threading
 from typing import Any, Dict, List
 
+UPLOAD_BUCKET_MAX = 10
+
 
 class RateLimiter:
     def __init__(self, max_events: int = 10, window_ms: int = 60000) -> None:

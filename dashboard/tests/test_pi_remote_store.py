@@ -1,6 +1,7 @@
 import sqlite3
 from dataclasses import replace
 
+from pi_remote.api_json import ATTACHMENT_TTL_MS
 from pi_remote.events import Event, EventsFrame
 from pi_remote.frames import HelloFrame, ModelRef
 from pi_remote.schema import SCHEMA_SQL
@@ -240,4 +241,48 @@ def test_parent_session_id_is_stored_and_overwritten(tmp_path):
 
     store.sessions.upsert(hello(), 3000)
     assert store.sessions.get("s1", "i1")["parent_session_id"] is None
+    store.close()
+
+
+def test_attachment_roundtrip(tmp_path):
+    store = PiRemoteDB(str(tmp_path / "pi_remote.db"))
+    attachment_id = store.attachments.insert("s1", "image/jpeg", b"\xff\xd8fake", 1000)
+    row = store.attachments.get(attachment_id)
+    assert row["session_id"] == "s1"
+    assert row["mime_type"] == "image/jpeg"
+    assert row["data"] == b"\xff\xd8fake"
+    assert row["size_bytes"] == 6
+    assert row["created_at"] == 1000
+    assert store.attachments.get("missing") is None
+    store.close()
+
+
+def test_attachment_get_many_skips_missing_and_empty(tmp_path):
+    store = PiRemoteDB(str(tmp_path / "pi_remote.db"))
+    first = store.attachments.insert("s1", "image/jpeg", b"a", 1000)
+    second = store.attachments.insert("s1", "image/png", b"bb", 1001)
+    rows = store.attachments.get_many([first, "missing", second])
+    assert sorted(row["id"] for row in rows) == sorted([first, second])
+    assert store.attachments.get_many([]) == []
+    store.close()
+
+
+def test_attachment_purge_expired_boundary(tmp_path):
+    store = PiRemoteDB(str(tmp_path / "pi_remote.db"))
+    attachment_id = store.attachments.insert("s1", "image/jpeg", b"a", 1000)
+    assert store.attachments.purge_expired(1000) == 0
+    assert store.attachments.get(attachment_id) is not None
+    assert store.attachments.purge_expired(1000 + ATTACHMENT_TTL_MS) == 1
+    assert store.attachments.get(attachment_id) is None
+    store.close()
+
+
+def test_attachment_purge_for_session(tmp_path):
+    store = PiRemoteDB(str(tmp_path / "pi_remote.db"))
+    first = store.attachments.insert("s1", "image/jpeg", b"a", 1000)
+    store.attachments.insert("s1", "image/jpeg", b"b", 1001)
+    other = store.attachments.insert("s2", "image/jpeg", b"c", 1002)
+    assert store.attachments.purge_for_session("s1") == 2
+    assert store.attachments.get(first) is None
+    assert store.attachments.get(other) is not None
     store.close()

@@ -15,10 +15,16 @@ COMMAND_ERROR_STATUS = {
     "rate_limited": 429,
     "queue_full": 503,
     "unsupported_command": 400,
+    "invalid_attachments": 400,
+    "attachment_not_found": 400,
 }
 DELETE_ERROR_STATUS = {
     "pi_session_live": 409,
     "unknown_session": 404,
+}
+UPLOAD_ERROR_STATUS = {
+    "unknown_session": 404,
+    "rate_limited": 429,
 }
 
 
@@ -70,6 +76,22 @@ def sessions_sse():
 
 
 @pi_remote_bp.route(
+    "/api/pi/sessions/<session_id>/attachments", methods=["POST"]
+)
+@require_auth
+def session_attachment_upload(session_id):
+    client, unavailable = _client_or_503()
+    if unavailable is not None:
+        return unavailable
+    result, error = client.upload_attachment(
+        session_id, request.get_json(silent=True)
+    )
+    if error is not None:
+        return jsonify({"error": error}), UPLOAD_ERROR_STATUS.get(error, 400)
+    return jsonify(result), 200
+
+
+@pi_remote_bp.route(
     "/api/pi/sessions/<session_id>/<instance_id>/messages", methods=["POST"]
 )
 @require_auth
@@ -77,11 +99,18 @@ def session_messages(session_id, instance_id):
     client, unavailable = _client_or_503()
     if unavailable is not None:
         return unavailable
-    text, error = parse_message_body(request.get_json(silent=True))
+    message, error = parse_message_body(request.get_json(silent=True))
     if error is not None:
         return jsonify({"error": error}), 400
+    if message.attachments:
+        return _command_response(
+            client,
+            (session_id, instance_id),
+            "send_message_images",
+            {"text": message.text, "attachments": message.attachments},
+        )
     return _command_response(
-        client, (session_id, instance_id), "send_message", {"text": text}
+        client, (session_id, instance_id), "send_message", {"text": message.text}
     )
 
 

@@ -72,6 +72,14 @@ class SessionStore:
             ).fetchone()
         return dict(row) if row is not None else None
 
+    def exists(self, session_id: str) -> bool:
+        with self.db._connection() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM pi_sessions WHERE session_id = ? LIMIT 1",
+                (session_id,),
+            ).fetchone()
+        return row is not None
+
     def list(self) -> List[Dict[str, Any]]:
         with self.db._connection() as conn:
             rows = conn.execute(

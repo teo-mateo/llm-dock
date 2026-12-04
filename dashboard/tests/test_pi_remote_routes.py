@@ -62,6 +62,9 @@ class _FakeClient:
         self.await_calls = []
         self.delete_calls = []
         self.delete_error = None
+        self.upload_calls = []
+        self.upload_result = None
+        self.upload_error = None
 
     def subscribe(self, key=None):
         return self.bus.subscribe(key)
@@ -82,6 +85,10 @@ class _FakeClient:
     def delete_session(self, key):
         self.delete_calls.append(key)
         return self.delete_error
+
+    def upload_attachment(self, session_id, body):
+        self.upload_calls.append((session_id, body))
+        return self.upload_result, self.upload_error
 
     def send_command(self, key, kind, args):
         self.command_calls.append((key, kind, args))
@@ -277,6 +284,101 @@ def test_messages_non_object_body_is_400(env):
     )
     assert response.status_code == 400
     assert response.get_json() == {"error": "invalid_body"}
+
+
+def _post_attachment(env, body):
+    return env["client"].post(
+        "/api/pi/sessions/s1/attachments", headers=_auth(), json=body
+    )
+
+
+def test_upload_requires_auth(env):
+    response = env["client"].post(
+        "/api/pi/sessions/s1/attachments", json={"data_url": "x"}
+    )
+    assert response.status_code == 401
+
+
+def test_upload_returns_identity(env):
+    env["fake"].client.upload_result = {
+        "id": "att-1", "mime_type": "image/jpeg", "size_bytes": 4
+    }
+    body = {"data_url": "data:image/jpeg;base64,anBn"}
+    response = _post_attachment(env, body)
+    assert response.status_code == 200
+    assert response.get_json() == {
+        "id": "att-1", "mime_type": "image/jpeg", "size_bytes": 4
+    }
+    assert env["fake"].client.upload_calls == [("s1", body)]
+
+
+def test_upload_unknown_session_is_404(env):
+    env["fake"].client.upload_error = "unknown_session"
+    response = _post_attachment(env, {"data_url": "x"})
+    assert response.status_code == 404
+    assert response.get_json() == {"error": "unknown_session"}
+
+
+def test_upload_rate_limited_is_429(env):
+    env["fake"].client.upload_error = "rate_limited"
+    response = _post_attachment(env, {"data_url": "x"})
+    assert response.status_code == 429
+    assert response.get_json() == {"error": "rate_limited"}
+
+
+def test_upload_invalid_attachment_is_400(env):
+    env["fake"].client.upload_error = "invalid_attachment"
+    response = _post_attachment(env, {"data_url": "x"})
+    assert response.status_code == 400
+    assert response.get_json() == {"error": "invalid_attachment"}
+
+
+def test_upload_client_unavailable_is_503(monkeypatch):
+    monkeypatch.setattr(
+        pi_remote_routes, "pi_remote_supervisor", SimpleNamespace(client=None)
+    )
+    app = Flask(__name__)
+    app.config["DASHBOARD_TOKEN"] = TOKEN
+    app.register_blueprint(pi_remote_bp)
+    app.testing = True
+    response = app.test_client().post(
+        "/api/pi/sessions/s1/attachments", headers=_auth(), json={"data_url": "x"}
+    )
+    assert response.status_code == 503
+    assert response.get_json() == {"error": "pi_remote_unavailable"}
+
+
+def test_messages_with_refs_use_the_images_kind(env):
+    env["fake"].client.result = CommandResult("cmd-1", True, None)
+    response = _post_message(env, {"text": "look", "attachments": ["a1", "a2"]})
+    assert response.status_code == 200
+    assert env["fake"].client.command_calls == [
+        (("s1", "i1"), "send_message_images", {"text": "look", "attachments": ["a1", "a2"]})
+    ]
+
+
+def test_messages_image_only_sends_empty_text(env):
+    env["fake"].client.result = CommandResult("cmd-1", True, None)
+    response = _post_message(env, {"text": "", "attachments": ["a1"]})
+    assert response.status_code == 200
+    assert env["fake"].client.command_calls == [
+        (("s1", "i1"), "send_message_images", {"text": "", "attachments": ["a1"]})
+    ]
+
+
+def test_messages_invalid_attachments_is_400(env):
+    response = _post_message(env, {"text": "hi", "attachments": ["a"] * 9})
+    assert response.status_code == 400
+    assert response.get_json() == {"error": "invalid_attachments"}
+    assert env["fake"].client.command_calls == []
+
+
+def test_messages_attachment_not_found_is_400(env):
+    env["fake"].client.command_error = "attachment_not_found"
+    response = _post_message(env, {"text": "hi", "attachments": ["gone"]})
+    assert response.status_code == 400
+    assert response.get_json() == {"error": "attachment_not_found"}
+    assert env["fake"].client.await_calls == []
 
 
 def test_abort_returns_result(env):
