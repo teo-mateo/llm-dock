@@ -1,10 +1,10 @@
 from dataclasses import dataclass
 from typing import Any, Optional, Tuple
 
+from .limits import MAX_ATTACHMENTS_PER_MESSAGE
 from .wire_types import is_int, is_nullable_str
 
 MAX_WAIT_MS = 25000
-MAX_FETCH_IDS = 8
 
 
 @dataclass(frozen=True)
@@ -100,7 +100,7 @@ def parse_attachments_fetch(body: Any) -> Optional[AttachmentsFetchFrame]:
     if not isinstance(instance_id, str) or not instance_id:
         return None
     raw_ids = body.get("ids")
-    if not isinstance(raw_ids, list) or not 1 <= len(raw_ids) <= MAX_FETCH_IDS:
+    if not isinstance(raw_ids, list) or not 1 <= len(raw_ids) <= MAX_ATTACHMENTS_PER_MESSAGE:
         return None
     ids = []
     for raw in raw_ids:

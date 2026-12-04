@@ -3,10 +3,10 @@ import binascii
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from .limits import MAX_ATTACHMENTS_PER_MESSAGE
 from .read_model import EventPage, SessionSummary
 
 MAX_MESSAGE_TEXT = 32000
-MAX_ATTACHMENTS_PER_MESSAGE = 8
 MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024
 ATTACHMENT_TTL_MS = 24 * 60 * 60 * 1000
 ATTACHMENT_MIME_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})

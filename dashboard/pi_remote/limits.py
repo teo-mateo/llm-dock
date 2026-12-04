@@ -1,6 +1,7 @@
 import threading
 from typing import Any, Dict, List
 
+MAX_ATTACHMENTS_PER_MESSAGE = 8
 UPLOAD_BUCKET_MAX = 10
 
 
