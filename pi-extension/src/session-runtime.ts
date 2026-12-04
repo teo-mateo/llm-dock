@@ -99,19 +99,23 @@ export function createSessionRuntime(options: SessionRuntimeOptions): SessionRun
   });
   const resendSettled = async (): Promise<void> => {
     for (const entry of delivery.settle()) {
-      if (entry.attachmentIds.length === 0) {
-        sendPort.send(entry.text, "turn");
-        continue;
+      try {
+        if (entry.attachmentIds.length === 0) {
+          sendPort.send(entry.text, "turn");
+          continue;
+        }
+        const fetched = await attachmentPort.fetch(entry.attachmentIds);
+        if (!fetched.ok) {
+          options.ctx.ui.notify(
+            `📱 re-send skipped for ${entry.commandId}: attachment fetch failed`,
+            "error",
+          );
+          continue;
+        }
+        sendPort.send(buildContentParts(entry.text, fetched.attachments), "turn");
+      } catch {
+        options.ctx.ui.notify(`📱 re-send failed for ${entry.commandId}`, "error");
       }
-      const fetched = await attachmentPort.fetch(entry.attachmentIds);
-      if (!fetched.ok) {
-        options.ctx.ui.notify(
-          `📱 re-send skipped for ${entry.commandId}: attachment fetch failed`,
-          "error",
-        );
-        continue;
-      }
-      sendPort.send(buildContentParts(entry.text, fetched.attachments), "turn");
     }
   };
   poller = new CommandPoller({

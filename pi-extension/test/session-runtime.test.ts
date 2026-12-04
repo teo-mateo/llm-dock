@@ -202,8 +202,10 @@ function imageRuntime(socketPath: string, idle = false) {
     isIdle: () => idle,
     ui: { notify: (message: string, level?: string) => notices.push(`${level ?? "info"}: ${message}`) },
   } as any;
+  const piState = { throwOnSend: false };
   const pi = {
     sendUserMessage: (content: unknown, options: Record<string, unknown>) => {
+      if (piState.throwOnSend) throw new Error("send boom");
       sends.push({ content, options });
     },
   } as any;
@@ -218,7 +220,7 @@ function imageRuntime(socketPath: string, idle = false) {
     parentSessionId: null,
     activity: createActivity(),
   });
-  return { runtime, notices, sends };
+  return { runtime, notices, sends, piState };
 }
 
 test("send_message_images fetches over UDS, steers, and re-sends on settle", { timeout: 10000 }, async () => {
@@ -317,6 +319,36 @@ test("idle send_message_images sends parts with expandPromptTemplates false", { 
       { type: "image", data: "LypKRUcq", mimeType: "image/jpeg" },
     ]);
     assert.deepEqual(sends[0].options, { expandPromptTemplates: false });
+  } finally {
+    await runtime.stop("test");
+    await fake.close();
+  }
+});
+
+test("settle re-send failure notifies instead of detaching", { timeout: 10000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-remote-images-throw-"));
+  const socketPath = join(dir, "fake.sock");
+  const fake = await startFakeServer(socketPath);
+  seedAttachment(fake.attachments, { id: "att-1", mimeType: "image/png", data: "aGVsbG8=" });
+  const { runtime, notices, sends, piState } = imageRuntime(socketPath);
+
+  try {
+    await sleep(150);
+    const key = `img-session|${runtime.presence.status().instanceId}`;
+    fake.commands.enqueue(key, {
+      command_id: "img-4",
+      kind: "send_message_images",
+      args: { text: "look", attachments: ["att-1"] },
+      issued_at: Date.now(),
+    });
+    await sleep(400);
+    assert.equal(sends.length, 1);
+
+    piState.throwOnSend = true;
+    runtime.handle({ type: "agent_settled" } as any);
+    await sleep(400);
+    assert.equal(sends.length, 1);
+    assert.ok(notices.some((notice) => notice.includes("img-4") && notice.includes("re-send failed") && notice.startsWith("error:")));
   } finally {
     await runtime.stop("test");
     await fake.close();
