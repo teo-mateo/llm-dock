@@ -25,6 +25,7 @@ export type FakeServer = {
   registry: Registry;
   events: EventStore;
   commands: FakeCommands;
+  attachments: FakeAttachmentStore;
   close: () => Promise<void>;
   clearSessions: (dropEvents?: boolean) => void;
 };
@@ -221,6 +222,7 @@ export function startFakeServer(socketPath: string): Promise<FakeServer> {
         registry,
         events,
         commands,
+        attachments,
         close: () =>
           new Promise<void>((done) => {
             server.close(() => done());

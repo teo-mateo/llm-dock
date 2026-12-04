@@ -6,6 +6,7 @@ import { join } from "node:path";
 
 import { createActivity } from "../src/activity.ts";
 import { createSessionRuntime } from "../src/session-runtime.ts";
+import { seedAttachment } from "./fake-attachments.ts";
 import { startFakeServer } from "./fake-server.ts";
 
 async function sleep(ms: number): Promise<void> {
@@ -179,6 +180,143 @@ test("answer_prompt is dispatched through the command poller", { timeout: 10000 
       command_id: "prompt-2", ok: false, error: "prompt_unknown",
     });
     assert.deepEqual(promptFrames(), ["prompt_open:tool-call-1", "prompt_closed:tool-call-1"]);
+  } finally {
+    await runtime.stop("test");
+    await fake.close();
+  }
+});
+
+function imageRuntime(socketPath: string, idle = false) {
+  const notices: string[] = [];
+  const sends: Array<{ content: unknown; options: Record<string, unknown> }> = [];
+  const ctx = {
+    sessionManager: {
+      getSessionId: () => "img-session",
+      getSessionFile: () => null,
+      getSessionName: () => null,
+    },
+    cwd: "/tmp",
+    model: null,
+    thinkingLevel: null,
+    getContextUsage: () => null,
+    isIdle: () => idle,
+    ui: { notify: (message: string, level?: string) => notices.push(`${level ?? "info"}: ${message}`) },
+  } as any;
+  const pi = {
+    sendUserMessage: (content: unknown, options: Record<string, unknown>) => {
+      sends.push({ content, options });
+    },
+  } as any;
+  const runtime = createSessionRuntime({
+    config: { enabled: true, socketPath, configPath: "" },
+    ctx,
+    pi,
+    event: { reason: "startup", previousSessionFile: null } as any,
+    extVersion: "0.3.0",
+    piVersion: null,
+    previousSessionId: null,
+    parentSessionId: null,
+    activity: createActivity(),
+  });
+  return { runtime, notices, sends };
+}
+
+test("send_message_images fetches over UDS, steers, and re-sends on settle", { timeout: 10000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-remote-images-"));
+  const socketPath = join(dir, "fake.sock");
+  const fake = await startFakeServer(socketPath);
+  seedAttachment(fake.attachments, { id: "att-1", mimeType: "image/png", data: "aGVsbG8=" });
+  const { runtime, sends } = imageRuntime(socketPath);
+
+  try {
+    await sleep(150);
+    const key = `img-session|${runtime.presence.status().instanceId}`;
+    fake.commands.enqueue(key, {
+      command_id: "img-1",
+      kind: "send_message_images",
+      args: { text: "look", attachments: ["att-1"] },
+      issued_at: Date.now(),
+    });
+    await sleep(400);
+    assert.deepEqual(fake.commands.results.get("img-1"), {
+      command_id: "img-1", ok: true, error: null,
+    });
+    const parts = [
+      { type: "text", text: "look" },
+      { type: "image", data: "aGVsbG8=", mimeType: "image/png" },
+    ];
+    assert.equal(sends.length, 1);
+    assert.deepEqual(sends[0].content, parts);
+    assert.equal(sends[0].options.deliverAs, "steer");
+
+    runtime.handle({ type: "agent_settled" } as any);
+    await sleep(400);
+    assert.equal(sends.length, 2);
+    assert.deepEqual(sends[1].content, parts);
+    assert.equal(sends[1].options.deliverAs, undefined);
+  } finally {
+    await runtime.stop("test");
+    await fake.close();
+  }
+});
+
+test("settle re-fetch failure notifies and skips the re-send", { timeout: 10000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-remote-images-gone-"));
+  const socketPath = join(dir, "fake.sock");
+  const fake = await startFakeServer(socketPath);
+  seedAttachment(fake.attachments, { id: "att-1", mimeType: "image/png", data: "aGVsbG8=" });
+  const { runtime, notices, sends } = imageRuntime(socketPath);
+
+  try {
+    await sleep(150);
+    const key = `img-session|${runtime.presence.status().instanceId}`;
+    fake.commands.enqueue(key, {
+      command_id: "img-2",
+      kind: "send_message_images",
+      args: { text: "look", attachments: ["att-1"] },
+      issued_at: Date.now(),
+    });
+    await sleep(400);
+    assert.equal(fake.commands.results.get("img-2")?.ok, true);
+    assert.equal(sends.length, 1);
+
+    fake.attachments.delete("att-1");
+    runtime.handle({ type: "agent_settled" } as any);
+    await sleep(400);
+    assert.equal(sends.length, 1);
+    assert.ok(notices.some((notice) => notice.includes("img-2") && notice.startsWith("error:")));
+  } finally {
+    await runtime.stop("test");
+    await fake.close();
+  }
+});
+
+test("idle send_message_images sends parts with expandPromptTemplates false", { timeout: 10000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-remote-images-idle-"));
+  const socketPath = join(dir, "fake.sock");
+  const fake = await startFakeServer(socketPath);
+  seedAttachment(fake.attachments, { id: "att-1", mimeType: "image/jpeg", data: "LypKRUcq" });
+  const { runtime, sends } = imageRuntime(socketPath, true);
+
+  try {
+    await sleep(150);
+    const key = `img-session|${runtime.presence.status().instanceId}`;
+    fake.commands.enqueue(key, {
+      command_id: "img-3",
+      kind: "send_message_images",
+      args: { text: "look", attachments: ["att-1"] },
+      issued_at: Date.now(),
+    });
+    await sleep(400);
+    assert.deepEqual(fake.commands.results.get("img-3"), {
+      command_id: "img-3", ok: true, error: null,
+    });
+    assert.equal(sends.length, 1);
+    assert.deepEqual(sends[0].content, [
+      { type: "text", text: "look" },
+      { type: "image", data: "LypKRUcq", mimeType: "image/jpeg" },
+    ]);
+    assert.deepEqual(sends[0].options, { expandPromptTemplates: false });
   } finally {
     await runtime.stop("test");
     await fake.close();

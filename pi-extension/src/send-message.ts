@@ -3,9 +3,15 @@ import type { CommandResult } from "./protocol.ts";
 
 export const MAX_SEND_TEXT = 32000;
 
+export type TextPart = { type: "text"; text: string };
+
+export type ImagePart = { type: "image"; data: string; mimeType: string };
+
+export type ContentPart = TextPart | ImagePart;
+
 export type SendPort = {
   isIdle(): boolean;
-  send(text: string, mode: "turn" | "steer"): void;
+  send(content: string | ContentPart[], mode: "turn" | "steer"): void;
   notify(text: string): void;
 };
 
