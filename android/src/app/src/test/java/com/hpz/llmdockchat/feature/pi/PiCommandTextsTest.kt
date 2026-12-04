@@ -70,6 +70,70 @@ class PiCommandTextsTest {
     }
 
     @Test
+    fun `invalid attachments names the cap`() {
+        assertEquals(
+            "Up to 8 images per message",
+            outcomeMessage(PiCommandOutcome.Rejected(Rejection.INVALID_ATTACHMENTS)),
+        )
+    }
+
+    @Test
+    fun `attachment not found asks for a re-attach`() {
+        assertEquals(
+            "Image no longer available — attach it again",
+            outcomeMessage(PiCommandOutcome.Rejected(Rejection.ATTACHMENT_NOT_FOUND)),
+        )
+    }
+
+    @Test
+    fun `attachment too large names the cap`() {
+        assertEquals(
+            "Image is too large (max 4 MB)",
+            outcomeMessage(PiCommandOutcome.Rejected(Rejection.ATTACHMENT_TOO_LARGE)),
+        )
+    }
+
+    @Test
+    fun `invalid attachment names the accepted formats`() {
+        assertEquals(
+            "Image could not be read — use a JPEG, PNG or WebP picture",
+            outcomeMessage(PiCommandOutcome.Rejected(Rejection.INVALID_ATTACHMENT)),
+        )
+    }
+
+    @Test
+    fun `invalid body is a named upload failure`() {
+        assertEquals(
+            "Invalid image upload",
+            outcomeMessage(PiCommandOutcome.Rejected(Rejection.INVALID_BODY)),
+        )
+    }
+
+    @Test
+    fun `unknown session is a named rejection`() {
+        assertEquals(
+            "This session is no longer known to the dashboard",
+            outcomeMessage(PiCommandOutcome.Rejected(Rejection.UNKNOWN_SESSION)),
+        )
+    }
+
+    @Test
+    fun `attachment fetch failure is not a raw code dump`() {
+        assertEquals(
+            "pi could not read the images — try again",
+            outcomeMessage(PiCommandOutcome.Failed("attachment_fetch_failed")),
+        )
+    }
+
+    @Test
+    fun `other command errors keep the generic line`() {
+        assertEquals(
+            "pi could not run it (invalid_args)",
+            outcomeMessage(PiCommandOutcome.Failed("invalid_args")),
+        )
+    }
+
+    @Test
     fun `stopped within 30 s`() {
         assertEquals("stopped", runEndLabel("error", 1000, 1000))
         assertEquals("stopped", runEndLabel("error", 31_000, 1000))

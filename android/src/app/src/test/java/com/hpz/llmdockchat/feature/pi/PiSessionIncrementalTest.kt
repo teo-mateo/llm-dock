@@ -1,12 +1,16 @@
 package com.hpz.llmdockchat.feature.pi
 
 import androidx.lifecycle.viewModelScope
+import com.hpz.llmdockchat.core.attachment.AttachmentImporter
 import com.hpz.llmdockchat.data.model.PiSessionKey
 import com.hpz.llmdockchat.feature.pi.transcript.PiItem
+import com.hpz.llmdockchat.testing.CannedPiReader
+import com.hpz.llmdockchat.testing.FakePiAttachmentsRepository
 import com.hpz.llmdockchat.testing.FakePiCommandsRepository
 import com.hpz.llmdockchat.testing.MainDispatcherRule
 import com.hpz.llmdockchat.testing.ScriptedSseTransport
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -67,6 +71,8 @@ class PiSessionIncrementalTest {
             PiRuntimeFixture(temporary.newFolder(), backgroundScope, StandardTestDispatcher(testScheduler))
                 .runtime(transport, PiSessionKey("s", "i")),
             FakePiCommandsRepository(),
+            FakePiAttachmentsRepository(),
+            AttachmentImporter(CannedPiReader(), Dispatchers.Unconfined),
         )
         try {
             viewModel.start()
@@ -123,6 +129,8 @@ class PiSessionIncrementalTest {
             PiRuntimeFixture(temporary.newFolder(), backgroundScope, StandardTestDispatcher(testScheduler))
                 .runtime(transport, PiSessionKey("s", "i")),
             FakePiCommandsRepository(),
+            FakePiAttachmentsRepository(),
+            AttachmentImporter(CannedPiReader(), Dispatchers.Unconfined),
         )
         viewModel.start()
         viewModel.viewModelScope.cancel()

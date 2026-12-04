@@ -16,13 +16,18 @@ import kotlinx.serialization.encodeToString
 
 open class PiCommandsRepository(private val api: ApiClient) {
 
-    open suspend fun send(key: PiSessionKey, text: String, server: BaseUrl? = null): PiCommandOutcome = execute {
+    open suspend fun send(
+        key: PiSessionKey,
+        text: String,
+        attachmentIds: List<String> = emptyList(),
+        server: BaseUrl? = null,
+    ): PiCommandOutcome = execute {
         api.request(
             method = "POST",
             server = server,
             path = Endpoints.piSessionMessages(key.sessionId, key.instanceId),
             deserializer = PiCommandResponseDto.serializer(),
-            body = ApiJson.encodeToString(PiMessageRequestDto(text)),
+            body = ApiJson.encodeToString(PiMessageRequestDto(text, attachmentIds)),
         )
     }
 
@@ -57,10 +62,11 @@ open class PiCommandsRepository(private val api: ApiClient) {
             409 -> PiCommandOutcome.Rejected(Rejection.OFFLINE)
             429 -> PiCommandOutcome.Rejected(Rejection.RATE_LIMITED)
             503 -> PiCommandOutcome.Rejected(Rejection.BUSY)
-            400 -> if (error.message == "invalid_text") {
-                PiCommandOutcome.Rejected(Rejection.INVALID_TEXT)
-            } else {
-                PiCommandOutcome.Rejected(Rejection.OTHER)
+            400 -> when (error.message) {
+                "invalid_text" -> PiCommandOutcome.Rejected(Rejection.INVALID_TEXT)
+                "invalid_attachments" -> PiCommandOutcome.Rejected(Rejection.INVALID_ATTACHMENTS)
+                "attachment_not_found" -> PiCommandOutcome.Rejected(Rejection.ATTACHMENT_NOT_FOUND)
+                else -> PiCommandOutcome.Rejected(Rejection.OTHER)
             }
             else -> PiCommandOutcome.Rejected(Rejection.OTHER)
         }

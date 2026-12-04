@@ -21,6 +21,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,9 +49,14 @@ fun PiComposer(
     sending: Boolean,
     stopping: Boolean,
     notice: String?,
+    stagedImages: List<PiStagedImage>,
+    canSend: Boolean,
     onDraftChange: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
+    onRemoveAttachment: (Int) -> Unit,
+    onPickImage: () -> Unit,
+    onTakePhoto: () -> Unit,
 ) {
     val colors = LlmTheme.colors
     if (!live) {
@@ -60,16 +69,30 @@ fun PiComposer(
         return
     }
 
-    val canSend = draft.isNotBlank() && !sending
+    var showAttachSheet by remember { mutableStateOf(false) }
+    if (showAttachSheet) {
+        PiAttachSheet(
+            onDismiss = { showAttachSheet = false },
+            onPickImage = { showAttachSheet = false; onPickImage() },
+            onTakePhoto = { showAttachSheet = false; onTakePhoto() },
+        )
+    }
+
     Column(
         Modifier.fillMaxWidth().background(colors.surface).imePadding(),
     ) {
         HorizontalDivider(color = colors.line)
+        if (stagedImages.isNotEmpty()) {
+            Box(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp)) {
+                PiAttachmentStrip(staged = stagedImages, onRemove = onRemoveAttachment)
+            }
+        }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            PiAttachButton(enabled = true, onClick = { showAttachSheet = true })
             Box(
                 Modifier.weight(1f)
                     .clip(RoundedCornerShape(22.dp))

@@ -60,6 +60,18 @@ fun readImage(resolver: ContentResolver, uri: Uri): Bitmap? = runCatching {
     }
 }.getOrNull()
 
+/** Null means the payload is not standard base64 — callers treat that as "let the server decide". */
+fun dataUrlDecodedBytes(dataUrl: String): Int? {
+    val encoded = dataUrl.substringAfter(BASE64_MARKER, "").takeIf { it.isNotEmpty() } ?: return null
+    if (encoded.length % 4 != 0) return null
+    val padding = when {
+        encoded.endsWith("==") -> 2
+        encoded.endsWith("=") -> 1
+        else -> 0
+    }
+    return (encoded.length / 4) * 3 - padding
+}
+
 fun decodeDataUrl(dataUrl: String): Bitmap? {
     val encoded = dataUrl.substringAfter(BASE64_MARKER, "").takeIf { it.isNotEmpty() } ?: return null
     return runCatching {

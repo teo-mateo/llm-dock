@@ -1,6 +1,7 @@
 package com.hpz.llmdockchat.core.attachment
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
@@ -35,5 +36,20 @@ class ImageAttachmentsTest {
     @Test
     fun `a degenerate size never returns an invalid sample size`() {
         assertEquals(1, sampleSizeFor(0, 0, MAX_ATTACHMENT_EDGE_PX))
+    }
+
+    @Test
+    fun `decoded bytes count the payload, minus its padding`() {
+        assertEquals(3, dataUrlDecodedBytes("data:image/jpeg;base64,AAAA"))
+        assertEquals(2, dataUrlDecodedBytes("data:image/jpeg;base64,AAA="))
+        assertEquals(1, dataUrlDecodedBytes("data:image/jpeg;base64,AA=="))
+    }
+
+    @Test
+    fun `a payload that is not standard base64 has no size`() {
+        assertNull(dataUrlDecodedBytes("data:image/jpeg;base64,AAA"))
+        assertNull(dataUrlDecodedBytes("data:image/jpeg;base64,"))
+        assertNull(dataUrlDecodedBytes("data:image/jpeg,AAAA"))
+        assertNull(dataUrlDecodedBytes("no marker here"))
     }
 }

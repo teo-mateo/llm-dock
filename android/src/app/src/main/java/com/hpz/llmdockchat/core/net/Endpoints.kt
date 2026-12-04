@@ -48,6 +48,10 @@ object Endpoints {
     fun piSessionMessages(sessionId: String, instanceId: String): String =
         "${piSession(sessionId, instanceId)}/messages"
 
+    /** One image per request — the id it returns is what a message references. */
+    fun piSessionAttachments(sessionId: String): String =
+        "/api/pi/sessions/${encodePathSegment(sessionId)}/attachments"
+
     fun piSessionAbort(sessionId: String, instanceId: String): String =
         "${piSession(sessionId, instanceId)}/abort"
 

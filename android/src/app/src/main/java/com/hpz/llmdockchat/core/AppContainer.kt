@@ -48,6 +48,7 @@ import com.hpz.llmdockchat.data.LogsStreamRepository
 import com.hpz.llmdockchat.data.HealthRepository
 import com.hpz.llmdockchat.data.McpServersRepository
 import com.hpz.llmdockchat.data.OpenRouterModelsRepository
+import com.hpz.llmdockchat.data.PiAttachmentsRepository
 import com.hpz.llmdockchat.data.PiCommandsRepository
 import com.hpz.llmdockchat.data.PiSessionDeleteRepository
 import com.hpz.llmdockchat.data.PiSessionEventsRepository
@@ -155,6 +156,7 @@ class AppContainer(
     val piSessionsRepository = PiSessionsRepository(sseTransport, serverUrlStore, piSessionCache::remove)
     val piSessionEventsRepository = PiSessionEventsRepository(sseTransport)
     val piCommandsRepository = PiCommandsRepository(apiClient)
+    val piAttachmentsRepository = PiAttachmentsRepository(apiClient)
     val piSessionDeleteRepository = PiSessionDeleteRepository(apiClient, serverUrlStore, piSessionCache::remove, dispatchers.io)
     val gpuStreamRepository = GpuStreamRepository(sseTransport)
     val logsStreamRepository = LogsStreamRepository(sseTransport)
