@@ -1,13 +1,14 @@
 from typing import Any, Callable, Dict, Optional
 
 from .command_queue import CommandQueue
-from .commands import CommandResultsFrame, CommandsPollFrame
+from .commands import AttachmentsFetchFrame, CommandResultsFrame, CommandsPollFrame
 from .contract import (
     PATHS,
     ErrorCode,
     HTTP_BAD_REQUEST,
     HTTP_NOT_FOUND,
     JsonResponse,
+    attachments_ok,
     bye_ok,
     command_results_ok,
     commands_ok,
@@ -49,6 +50,7 @@ class PiRemoteHandler:
             PATHS["events"]: self._events,
             PATHS["commands_poll"]: self._commands_poll,
             PATHS["command_results"]: self._command_results,
+            PATHS["attachments_fetch"]: self._attachments_fetch,
         }
 
     def handle(self, method: str, path: str, body: Any, now: int) -> JsonResponse:
@@ -139,3 +141,17 @@ class PiRemoteHandler:
         for command_result in known:
             self.store.commands.complete(command_result, now)
         return command_results_ok()
+
+    def _attachments_fetch(self, frame: AttachmentsFetchFrame, now: int) -> JsonResponse:
+        result = self.registry.touch(frame.session_id, frame.instance_id, now)
+        if result is not RegistryResult.OK:
+            return error_response(HTTP_NOT_FOUND, ErrorCode.UNKNOWN_SESSION)
+        self.store.sessions.touch(frame.session_id, frame.instance_id, now)
+        rows = {row["id"]: row for row in self.store.attachments.get_many(frame.ids)}
+        ordered = []
+        for attachment_id in frame.ids:
+            row = rows.get(attachment_id)
+            if row is None:
+                return error_response(HTTP_BAD_REQUEST, ErrorCode.UNKNOWN_ATTACHMENT)
+            ordered.append(row)
+        return attachments_ok(ordered)

@@ -1,0 +1,160 @@
+[
+  {
+    "path": "/v1/attachments",
+    "now": 1000,
+    "seed_attachments": [
+      {
+        "id": "att-a",
+        "mime_type": "image/jpeg",
+        "data": "/9j/4AAQSkZJRgA="
+      },
+      {
+        "id": "att-b",
+        "mime_type": "image/png",
+        "data": "iVBORw0KGgoAAAANSUhEUg=="
+      }
+    ],
+    "request": {
+      "protocol": 1,
+      "type": "attachments_fetch",
+      "session_id": "s1",
+      "instance_id": "i1",
+      "ids": ["att-b", "att-a"]
+    },
+    "status": 200,
+    "response": {
+      "ok": true,
+      "protocol": 1,
+      "attachments": [
+        {
+          "id": "att-b",
+          "mime_type": "image/png",
+          "data": "iVBORw0KGgoAAAANSUhEUg=="
+        },
+        {
+          "id": "att-a",
+          "mime_type": "image/jpeg",
+          "data": "/9j/4AAQSkZJRgA="
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/attachments",
+    "now": 1001,
+    "request": {
+      "protocol": 1,
+      "type": "attachments_fetch",
+      "session_id": "s1",
+      "instance_id": "i1",
+      "ids": ["att-a", "att-missing"]
+    },
+    "status": 400,
+    "response": {
+      "ok": false,
+      "protocol": 1,
+      "error": "unknown_attachment"
+    }
+  },
+  {
+    "path": "/v1/attachments",
+    "now": 1002,
+    "request": {
+      "protocol": 1,
+      "type": "attachments_fetch",
+      "session_id": "ghost",
+      "instance_id": "g1",
+      "ids": ["att-a"]
+    },
+    "status": 404,
+    "response": {
+      "ok": false,
+      "protocol": 1,
+      "error": "unknown_session"
+    }
+  },
+  {
+    "path": "/v1/attachments",
+    "now": 1003,
+    "request": {
+      "protocol": 1,
+      "type": "attachments_fetch",
+      "session_id": "s1",
+      "instance_id": "i1",
+      "ids": ["id-1", "id-2", "id-3", "id-4", "id-5", "id-6", "id-7", "id-8", "id-9"]
+    },
+    "status": 400,
+    "response": {
+      "ok": false,
+      "protocol": 1,
+      "error": "bad_frame"
+    }
+  },
+  {
+    "path": "/v1/attachments",
+    "now": 1004,
+    "request": {
+      "protocol": 1,
+      "type": "attachments_fetch",
+      "session_id": "s1",
+      "instance_id": "i1"
+    },
+    "status": 400,
+    "response": {
+      "ok": false,
+      "protocol": 1,
+      "error": "bad_frame"
+    }
+  },
+  {
+    "path": "/v1/attachments",
+    "now": 1005,
+    "request": {
+      "protocol": 1,
+      "type": "attachments_fetch",
+      "session_id": "s1",
+      "instance_id": "i1",
+      "ids": "att-a"
+    },
+    "status": 400,
+    "response": {
+      "ok": false,
+      "protocol": 1,
+      "error": "bad_frame"
+    }
+  },
+  {
+    "path": "/v1/attachments",
+    "now": 1006,
+    "request": {
+      "protocol": 1,
+      "type": "attachments_fetch",
+      "session_id": "s1",
+      "instance_id": "i1",
+      "ids": ["att-a", ""]
+    },
+    "status": 400,
+    "response": {
+      "ok": false,
+      "protocol": 1,
+      "error": "bad_frame"
+    }
+  },
+  {
+    "path": "/v1/attachments",
+    "now": 1007,
+    "request": {
+      "protocol": 1,
+      "type": "attachments_fetch",
+      "session_id": "s1",
+      "instance_id": "i1",
+      "ids": []
+    },
+    "status": 400,
+    "response": {
+      "ok": false,
+      "protocol": 1,
+      "error": "bad_frame"
+    }
+  }
+]

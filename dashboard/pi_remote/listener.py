@@ -11,6 +11,7 @@ from .contract import (
     HTTP_BAD_REQUEST,
     JsonResponse,
     MAX_EVENTS_BODY_BYTES,
+    MAX_FETCH_BODY_BYTES,
     PATHS,
     error_response,
 )
@@ -19,6 +20,11 @@ from .socket_path import clear_stale_socket, ensure_directory
 logger = logging.getLogger(__name__)
 
 SERVER_READ_TIMEOUT = 5
+
+_BODY_CAPS = {
+    PATHS["events"]: MAX_EVENTS_BODY_BYTES,
+    PATHS["attachments_fetch"]: MAX_FETCH_BODY_BYTES,
+}
 
 
 class _UnixServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
@@ -140,7 +146,8 @@ def _make_handler(request_handler: Callable[[str, str, Any], JsonResponse]):
             method = self.command
             path = self.path.split("?", 1)[0]
             length = self._content_length()
-            if method == "POST" and path == PATHS["events"] and length > MAX_EVENTS_BODY_BYTES:
+            cap = _BODY_CAPS.get(path)
+            if method == "POST" and cap is not None and length > cap:
                 response = error_response(HTTP_BAD_REQUEST, ErrorCode.BAD_FRAME)
                 self.close_connection = True
             else:

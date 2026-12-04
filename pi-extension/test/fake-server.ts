@@ -3,6 +3,7 @@ import { createServer, type ServerResponse } from "node:http";
 import { pathToFileURL } from "node:url";
 
 import { MAX_EVENTS_BODY_BYTES, PATHS } from "../src/protocol.ts";
+import { handleAttachmentsFetch, isAttachmentFetchIds, type FakeAttachmentStore } from "./fake-attachments.ts";
 import { commandKey, FakeCommands, handleCommandResults, handleCommandsPoll, STALE_AFTER_MS } from "./fake-commands.ts";
 import { ackedSeq, answerForPrompt, handleEvents, openPrompts, type EventStore } from "./fake-events.ts";
 
@@ -68,13 +69,16 @@ function bodySummary(body: Record<string, unknown>): string {
   return parts.join(" ");
 }
 
-function expectedType(path: string): "hello" | "heartbeat" | "bye" | "events" | "commands_poll" | "command_results" | null {
+function expectedType(
+  path: string,
+): "hello" | "heartbeat" | "bye" | "events" | "commands_poll" | "command_results" | "attachments_fetch" | null {
   if (path === PATHS.hello) return "hello";
   if (path === PATHS.heartbeat) return "heartbeat";
   if (path === PATHS.bye) return "bye";
   if (path === PATHS.events) return "events";
   if (path === PATHS.commandsPoll) return "commands_poll";
   if (path === PATHS.commandResults) return "command_results";
+  if (path === PATHS.attachments) return "attachments_fetch";
   return null;
 }
 
@@ -88,6 +92,7 @@ export function handleFrame(
   registry: Registry,
   now = Date.now(),
   eventsByKey: EventStore = new Map(),
+  attachments: FakeAttachmentStore = new Map(),
 ): { status: number; payload: unknown } {
   const type = expectedType(path);
   if (!type) {
@@ -102,6 +107,9 @@ export function handleFrame(
   const sessionId = typeof frame.session_id === "string" ? frame.session_id : "";
   const instanceId = typeof frame.instance_id === "string" ? frame.instance_id : "";
   if (!sessionId || !instanceId) {
+    return { status: 400, payload: { ok: false, protocol: 1, error: "bad_frame" } };
+  }
+  if (path === PATHS.attachments && !isAttachmentFetchIds(frame.ids)) {
     return { status: 400, payload: { ok: false, protocol: 1, error: "bad_frame" } };
   }
 
@@ -138,6 +146,10 @@ export function handleFrame(
     return { status: 200, payload: { ok: true, protocol: 1 } };
   }
 
+  if (path === PATHS.attachments) {
+    return handleAttachmentsFetch(frame, attachments);
+  }
+
   if (path === PATHS.commandsPoll || path === PATHS.commandResults) {
     return { status: 400, payload: { ok: false, protocol: 1, error: "bad_frame" } };
   }
@@ -150,6 +162,7 @@ export function startFakeServer(socketPath: string): Promise<FakeServer> {
   if (existsSync(socketPath)) unlinkSync(socketPath);
   const registry: Registry = new Map();
   const events: EventStore = new Map();
+  const attachments: FakeAttachmentStore = new Map();
   const commands = new FakeCommands();
   const records: FakeRecord[] = [];
 
@@ -179,7 +192,7 @@ export function startFakeServer(socketPath: string): Promise<FakeServer> {
       } else if (path === PATHS.commandResults) {
         result = handleCommandResults(body as Frame, registry, commands);
       } else {
-        result = handleFrame(path, body as Frame, registry, Date.now(), events);
+        result = handleFrame(path, body as Frame, registry, Date.now(), events, attachments);
         if (path === PATHS.bye) {
           const frame = body as Record<string, unknown>;
           commands.wake(commandKey(String(frame.session_id), String(frame.instance_id)));

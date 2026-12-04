@@ -1,10 +1,13 @@
+import base64
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Callable, Dict, Iterable, Optional, Tuple, Union
 
 from .commands import (
+    AttachmentsFetchFrame,
     CommandResultsFrame,
     CommandsPollFrame,
+    parse_attachments_fetch,
     parse_command_results,
     parse_commands_poll,
 )
@@ -15,6 +18,7 @@ from .wire_types import is_int
 PROTOCOL_VERSION = 1
 STALE_AFTER_MS = 45000
 MAX_EVENTS_BODY_BYTES = 1024 * 1024
+MAX_FETCH_BODY_BYTES = 4096
 HTTP_OK = 200
 HTTP_BAD_REQUEST = 400
 HTTP_NOT_FOUND = 404
@@ -26,11 +30,18 @@ PATHS = {
     "events": "/v1/events",
     "commands_poll": "/v1/commands/poll",
     "command_results": "/v1/command-results",
+    "attachments_fetch": "/v1/attachments",
 }
 
 PATH_TO_TYPE = {path: kind for kind, path in PATHS.items()}
 
-FrameOrEnvelope = Union[Frame, EventsEnvelope, CommandsPollFrame, CommandResultsFrame]
+FrameOrEnvelope = Union[
+    Frame,
+    EventsEnvelope,
+    CommandsPollFrame,
+    CommandResultsFrame,
+    AttachmentsFetchFrame,
+]
 
 PARSERS: Dict[str, Callable[[Dict[str, Any]], Optional[FrameOrEnvelope]]] = {
     "hello": parse_hello,
@@ -39,6 +50,7 @@ PARSERS: Dict[str, Callable[[Dict[str, Any]], Optional[FrameOrEnvelope]]] = {
     "events": parse_events_envelope,
     "commands_poll": parse_commands_poll,
     "command_results": parse_command_results,
+    "attachments_fetch": parse_attachments_fetch,
 }
 
 
@@ -46,6 +58,7 @@ class ErrorCode(str, Enum):
     BAD_FRAME = "bad_frame"
     UNSUPPORTED_PROTOCOL = "unsupported_protocol"
     UNKNOWN_SESSION = "unknown_session"
+    UNKNOWN_ATTACHMENT = "unknown_attachment"
     NOT_FOUND = "not_found"
 
 
@@ -122,6 +135,24 @@ def commands_ok(commands: Iterable[Any]) -> JsonResponse:
 
 def command_results_ok() -> JsonResponse:
     return JsonResponse(HTTP_OK, {"ok": True, "protocol": PROTOCOL_VERSION})
+
+
+def attachments_ok(rows: Iterable[Dict[str, Any]]) -> JsonResponse:
+    return JsonResponse(
+        HTTP_OK,
+        {
+            "ok": True,
+            "protocol": PROTOCOL_VERSION,
+            "attachments": [
+                {
+                    "id": row["id"],
+                    "mime_type": row["mime_type"],
+                    "data": base64.b64encode(row["data"]).decode("ascii"),
+                }
+                for row in rows
+            ],
+        },
+    )
 
 
 def validate_request(
