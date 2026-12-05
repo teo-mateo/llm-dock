@@ -1,5 +1,5 @@
 from dataclasses import dataclass, replace
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 import yaml
 
@@ -136,13 +136,37 @@ def _with_params(route: Dict[str, Any], resolved: ResolvedRoute) -> ResolvedRout
     return replace(resolved, params=dict(params))
 
 
+def follows_running(config: Dict[str, Any]) -> bool:
+    return config.get("follow_running") is True
+
+
+def running_routes(
+    routes: List[Dict[str, Any]], services_db: Dict[str, Any], running: Set[str]
+) -> List[Dict[str, Any]]:
+    """Provider routes always; dock routes only to running services; plus one
+    `alias -> service` route per running chat service no written route covers.
+    A written route wins a model-name collision."""
+    kept = [r for r in routes if "service" not in r or r["service"] in running]
+    taken_models = {r["model"] for r in kept}
+    taken_services = {r["service"] for r in routes if "service" in r}
+    for name in sorted(running):
+        if name in taken_services or _dock_skip_reason(services_db, name):
+            continue
+        model = services_db[name].get("alias") or name
+        if model in taken_models:
+            continue
+        kept.append({"model": model, "service": name})
+        taken_models.add(model)
+    return kept
+
+
 def resolve_routes(
     routes: List[Dict[str, Any]],
     services_db: Dict[str, Any],
     provider_lookup: ProviderLookup,
 ) -> Tuple[List[ResolvedRoute], List[str]]:
-    """Stopped upstreams resolve: start/stop never re-renders, so a stopped
-    model fails with LiteLLM's upstream error instead of vanishing."""
+    """Without `follow_running`, stopped upstreams resolve: a stopped model
+    fails with LiteLLM's upstream error instead of vanishing."""
     resolved: List[ResolvedRoute] = []
     warnings: List[str] = []
 
@@ -175,13 +199,19 @@ def resolve_routes(
 
 
 def check_and_resolve(
-    routes: Any, services_db: Dict[str, Any], provider_lookup: ProviderLookup
+    routes: Any,
+    services_db: Dict[str, Any],
+    provider_lookup: ProviderLookup,
+    running: Optional[Set[str]] = None,
 ) -> Tuple[List[ResolvedRoute], List[str]]:
     """Never raises: rendering runs inside every compose rebuild, so a bad
-    route must cost the gateway its routes, not block every other service."""
+    route must cost the gateway its routes, not block every other service.
+    `running` set means follow-running mode; None keeps the written routes."""
     errors = validate_routes(routes)
     if errors:
         return [], [f"routes not rendered: {e}" for e in errors]
+    if running is not None:
+        routes = running_routes(routes, services_db, running)
     return resolve_routes(routes, services_db, provider_lookup)
 
 

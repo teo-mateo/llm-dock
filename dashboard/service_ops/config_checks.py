@@ -23,6 +23,8 @@ def validate(template_type: str, data: dict) -> ValidationFailed | None:
     valid, errors = validate_service_config(template_type, data)
     if template_type in GATEWAY_ENGINES and data.get("routes"):
         errors = errors + litellm_gateway.validate_routes(data["routes"])
+    if template_type in GATEWAY_ENGINES and not isinstance(data.get("follow_running", False), bool):
+        errors = errors + ["follow_running must be true or false"]
     return ValidationFailed(errors) if errors else None
 
 
