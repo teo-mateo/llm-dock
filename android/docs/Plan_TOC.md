@@ -169,14 +169,15 @@ called at all — the phone has no project concept (decision 3).
 | GET | `/api/gpu` | GPU snapshot |
 | GET | `/api/gpu/stream?interval=N` | SSE GPU stream |
 
-### Pi remote (F17–F18)
+### Pi remote (F17–F21)
 
 | Method | Path | Use |
 |---|---|---|
 | GET | `/api/pi/sessions/stream` | SSE: snapshot, then session deltas |
 | GET | `/api/pi/sessions/<session_id>/<instance_id>/stream?after=<seq>` | SSE: replay events after `seq`, then live events/session/lagged |
-| POST | `/api/pi/sessions/<session_id>/<instance_id>/messages` | Send or steer — body `{text}`; 200/202 and 409/429/503/400 outcomes |
+| POST | `/api/pi/sessions/<session_id>/<instance_id>/messages` | Send or steer — body `{text}`, or `{text, attachments: [<id>]}` for an image-bearing send; 200/202 and 409/429/503/400 outcomes |
 | POST | `/api/pi/sessions/<session_id>/<instance_id>/abort` | Stop the current run |
+| POST | `/api/pi/sessions/<session_id>/attachments` | Upload one image — body `{data_url}` → `{id, mime_type, size_bytes}`; 400 `invalid_body`/`invalid_attachment`/`attachment_too_large`, 404 `unknown_session` (F21) |
 
 ---
 
@@ -205,7 +206,8 @@ Mark completed features `[DONE]` in the Status column.
 | F16 | Models from configured providers | [F16-model-providers.md](F16-model-providers.md) | — | [DONE] — client-only, backend in PR #315/#317; R3 device-verified on a never-configured provider id, not a removed one, see the feature file |
 | F17 | Pi sessions list | [F17-pi-sessions-list.md](F17-pi-sessions-list.md) | Main | UI, read-only list |
 | F18 | Pi session view | [F18-pi-session-view.md](F18-pi-session-view.md) | PhoneSession | UI; composer and Stop added by F19; R4 answer text size added in #393; bounded Pi-only cache/resume in #420; fixture-emulator cache verification in #422, no physical-phone timing claim |
-| F19 | Pi composer and Stop | [F19-pi-composer-and-stop.md](F19-pi-composer-and-stop.md) | PhoneSession footer | [WIP] — JVM/gates verified; AC5 session-screen screenshot outstanding because the dashboard still 404s `/api/pi/...` |
+| F19 | Pi composer and Stop | [F19-pi-composer-and-stop.md](F19-pi-composer-and-stop.md) | PhoneSession footer | [WIP] — JVM/gates verified; AC5 session-screen screenshot outstanding because the dashboard still 404s `/api/pi/...` (stale: the deployed dashboard serves `/api/pi/...` and a live session screen with composer was captured on 2026-12-05, see F21's verification notes) |
+| F21 | Pi composer image attachments | [F21-pi-attachments.md](F21-pi-attachments.md) | PhoneSession footer | [WIP] — #512 phase 5; JVM gates green and the image-only send device-verified end to end on a real model (upload → `send_message_images` → mirrored `image_count` → bubble live and after cold restart); camera leg, device cap refusals and the device share-intake leg outstanding, all named in its verification notes |
 | — | Dropped and deferred features | [Dropped-Features.md](Dropped-Features.md) | — | n/a |
 
 ---
