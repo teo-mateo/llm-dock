@@ -330,3 +330,41 @@ def test_a_session_without_children_publishes_only_itself(tmp_path):
 
     assert [key for kind, key, _ in published if kind == "session"] == [("s1", "i1")]
     store.close()
+
+
+def attachments_request(ids):
+    return {
+        "protocol": 1,
+        "type": "attachments_fetch",
+        "session_id": "s1",
+        "instance_id": "i1",
+        "ids": ids,
+    }
+
+
+def test_attachment_fetch_returns_the_calling_session_rows():
+    store = PiRemoteDB(":memory:")
+    handler = PiRemoteHandler(PresenceRegistry(), store)
+    handler.handle("POST", "/v1/hello", HELLO, 1000)
+    own = store.attachments.insert("s1", "image/png", b"own bytes", 1500)
+
+    response = handler.handle("POST", "/v1/attachments", attachments_request([own]), 2000)
+
+    assert response.status == 200
+    assert [row["id"] for row in response.payload["attachments"]] == [own]
+    store.close()
+
+
+def test_attachment_fetch_refuses_an_attachment_of_another_session():
+    store = PiRemoteDB(":memory:")
+    handler = PiRemoteHandler(PresenceRegistry(), store)
+    handler.handle("POST", "/v1/hello", HELLO, 1000)
+    foreign = store.attachments.insert("s2", "image/png", b"other session bytes", 1500)
+
+    response = handler.handle(
+        "POST", "/v1/attachments", attachments_request([foreign]), 2000
+    )
+
+    assert response.status == 400
+    assert response.payload["error"] == "unknown_attachment"
+    store.close()

@@ -54,18 +54,28 @@ fun PiComposer(
     onDraftChange: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
-    onRemoveAttachment: (Int) -> Unit,
+    onRemoveAttachment: (Long) -> Unit,
     onPickImage: () -> Unit,
     onTakePhoto: () -> Unit,
 ) {
     val colors = LlmTheme.colors
     if (!live) {
-        Text(
-            "Session ended — read only",
-            color = colors.muted,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        )
+        Column(Modifier.fillMaxWidth().background(colors.surface)) {
+            Text(
+                "Session ended — read only",
+                color = colors.muted,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            if (notice != null) {
+                Text(
+                    notice,
+                    color = colors.red,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                )
+            }
+        }
         return
     }
 

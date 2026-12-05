@@ -53,7 +53,7 @@ fun PiSessionScreen(
     onStop: () -> Unit,
     onImportAttachment: (String, String) -> Unit,
     onAttachmentFailed: (String) -> Unit,
-    onRemoveAttachment: (Int) -> Unit,
+    onRemoveAttachment: (Long) -> Unit,
 ) {
     val colors = LlmTheme.colors
     val loaded = state as? PiSessionUiState.Loaded
@@ -193,7 +193,7 @@ private fun PiSessionLoaded(
     onDraftChange: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
-    onRemoveAttachment: (Int) -> Unit,
+    onRemoveAttachment: (Long) -> Unit,
     entries: PiAttachmentEntries,
 ) {
     val summary = state.summary

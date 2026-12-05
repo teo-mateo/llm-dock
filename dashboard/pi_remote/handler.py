@@ -151,7 +151,7 @@ class PiRemoteHandler:
         ordered = []
         for attachment_id in frame.ids:
             row = rows.get(attachment_id)
-            if row is None:
+            if row is None or row["session_id"] != frame.session_id:
                 return error_response(HTTP_BAD_REQUEST, ErrorCode.UNKNOWN_ATTACHMENT)
             ordered.append(row)
         return attachments_ok(ordered)

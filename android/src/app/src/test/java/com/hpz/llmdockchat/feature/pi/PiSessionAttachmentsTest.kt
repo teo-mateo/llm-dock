@@ -62,6 +62,34 @@ private class GatedPiAttachmentsRepository : PiAttachmentsRepository(
     }
 }
 
+private class GatedPiCommandsRepository : PiCommandsRepository(
+    ApiClient(
+        OkHttpClient.Builder().build(),
+        FakeServerUrlStore(BaseUrl.restore("http://localhost")!!),
+        ApiJson,
+        Dispatchers.IO,
+    ),
+) {
+    val gate = CompletableDeferred<Unit>()
+    var sentText: String? = null
+    var sentAttachmentIds: List<String>? = null
+
+    override suspend fun send(
+        key: PiSessionKey,
+        text: String,
+        attachmentIds: List<String>,
+        server: BaseUrl?,
+    ): PiCommandOutcome {
+        sentText = text
+        sentAttachmentIds = attachmentIds
+        gate.await()
+        return PiCommandOutcome.Done
+    }
+
+    override suspend fun abort(key: PiSessionKey, server: BaseUrl?): PiCommandOutcome =
+        PiCommandOutcome.Done
+}
+
 class PiSessionAttachmentsTest {
     @get:Rule
     val mainDispatcher = MainDispatcherRule()
@@ -260,17 +288,18 @@ class PiSessionAttachmentsTest {
     }
 
     @Test
-    fun `removing a chip drops it by index`() = runTest {
+    fun `removing a chip drops it by id`() = runTest {
         val viewModel = viewModel()
         viewModel.start()
         viewModel.onImportAttachment("content://pick/1", "That image could not be read.")
         viewModel.onImportAttachment("content://pick/2", "That image could not be read.")
+        val ids = viewModel.composerState.value.stagedImages.map { it.id }
 
-        viewModel.onRemoveAttachment(0)
+        viewModel.onRemoveAttachment(ids.last())
 
         val staged = viewModel.composerState.value.stagedImages
         assertEquals(1, staged.size)
-        assertEquals("srv-2", staged[0].serverId)
+        assertEquals("srv-1", staged[0].serverId)
     }
 
     @Test
@@ -355,5 +384,52 @@ class PiSessionAttachmentsTest {
         attachments.gate.complete(Unit)
         runCurrent()
         assertTrue(viewModel.composerState.value.canSend)
+    }
+
+    @Test
+    fun `an image staged while a send is in flight survives the settle`() = runTest {
+        val commands = GatedPiCommandsRepository()
+        val viewModel = viewModel(commands = commands)
+        viewModel.start()
+        viewModel.onImportAttachment("content://pick/1", "That image could not be read.")
+
+        viewModel.send()
+        viewModel.onImportAttachment("content://pick/2", "That image could not be read.")
+        commands.gate.complete(Unit)
+        runCurrent()
+
+        assertEquals(listOf("srv-1"), commands.sentAttachmentIds)
+        assertEquals(
+            listOf("srv-2"),
+            viewModel.composerState.value.stagedImages.mapNotNull { it.serverId },
+        )
+    }
+
+    @Test
+    fun `a failed chip stays visible after a settled send`() = runTest {
+        val commands = FakePiCommandsRepository()
+        val attachments = FakePiAttachmentsRepository()
+        val viewModel = viewModel(commands = commands, attachments = attachments)
+        viewModel.start()
+        viewModel.onImportAttachment("content://pick/1", "That image could not be read.")
+        attachments.failWith(Rejection.ATTACHMENT_TOO_LARGE)
+        viewModel.onImportAttachment("content://pick/2", "That image could not be read.")
+
+        viewModel.send()
+
+        assertEquals(listOf("srv-1"), commands.sentAttachmentIds)
+        val staged = viewModel.composerState.value.stagedImages
+        assertEquals(1, staged.size)
+        assertEquals(PiAttachmentState.FAILED, staged[0].state)
+    }
+
+    @Test
+    fun `a share refused for an ended session names why`() = runTest {
+        val viewModel = viewModel()
+        viewModel.start()
+
+        viewModel.onShareRefused()
+
+        assertEquals("Session ended — image not attached", viewModel.composerState.value.notice)
     }
 }

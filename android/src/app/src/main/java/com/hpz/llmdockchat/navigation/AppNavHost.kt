@@ -47,10 +47,11 @@ import com.hpz.llmdockchat.feature.models.ModelsViewModel
 import com.hpz.llmdockchat.feature.newchat.NewChatScreen
 import com.hpz.llmdockchat.feature.newchat.NewChatViewModel
 import com.hpz.llmdockchat.feature.pi.PiSessionScreen
-import com.hpz.llmdockchat.feature.pi.PiSessionUiState
 import com.hpz.llmdockchat.feature.pi.PiSessionViewModel
 import com.hpz.llmdockchat.feature.pi.PiSessionsScreen
 import com.hpz.llmdockchat.feature.pi.PiSessionsViewModel
+import com.hpz.llmdockchat.feature.pi.PiShareIngest
+import com.hpz.llmdockchat.feature.pi.shareIngestFor
 import com.hpz.llmdockchat.feature.share.ShareTargetScreen
 import com.hpz.llmdockchat.feature.share.ShareTargetViewModel
 import com.hpz.llmdockchat.feature.thread.ThreadScreen
@@ -100,7 +101,9 @@ fun AppNavHost(
     // effect once the graph has a current destination — during a restore the
     // route is not settled yet at composition — and the push is single-top.
     val pendingShare by container.sharedDraftStore.pending.collectAsState()
-    LaunchedEffect(pendingShare) {
+    val piSessionOpen = navController.currentBackStackEntryAsState().value
+        ?.destination?.route == Destinations.PI_SESSION
+    LaunchedEffect(pendingShare, piSessionOpen) {
         val share = pendingShare ?: return@LaunchedEffect
         val route = navController.awaitReadyDestination(SHARE_NAV_READY_TIMEOUT_MS)
             ?: return@LaunchedEffect
@@ -268,12 +271,17 @@ fun AppNavHost(
             LaunchedEffect(pendingShare, state) {
                 val share = pendingShare ?: return@LaunchedEffect
                 if (share.importing || share.attachments.isEmpty()) return@LaunchedEffect
-                val current = viewModel.state.value
-                if (current !is PiSessionUiState.Loaded || !current.commandsAvailable) {
-                    return@LaunchedEffect
+                when (shareIngestFor(viewModel.state.value)) {
+                    PiShareIngest.STAGE -> {
+                        viewModel.ingestSharedDraft(share)
+                        container.sharedDraftStore.clearPending()
+                    }
+                    PiShareIngest.REFUSE_ENDED -> {
+                        viewModel.onShareRefused()
+                        container.sharedDraftStore.clearPending()
+                    }
+                    PiShareIngest.HOLD -> Unit
                 }
-                viewModel.ingestSharedDraft(share)
-                container.sharedDraftStore.clearPending()
             }
             PiSessionScreen(
                 state = state,

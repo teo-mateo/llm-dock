@@ -21,6 +21,7 @@ its read-only line and shows no attach control.
 
 **Acceptance criteria**
 
+- [x] The attach control stays available while a send is in flight, and nothing staged during it is lost.
 - [x] The sheet offers exactly the two sources and each produces a staged chip.
 - [x] The upload fires at pick time; the chip shows `UPLOADING` until the response arrives.
 - [x] A failed upload marks the chip `FAILED` and sets a notice; the draft survives.
@@ -33,15 +34,20 @@ its read-only line and shows no attach control.
 Send is enabled when *(draft non-blank OR ≥ 1 `READY` image) AND no upload pending AND not already
 sending*. An image-bearing send posts the ready ids on the same `/messages` endpoint as text; the app
 sends no command-kind field — the dashboard picks `send_message_images`. On `Done`/`Pending` the draft
-**and** the chips clear; on any rejection both are kept so nothing typed or attached is lost. Staged
-images are not persisted across process death.
+clears and **exactly the chips that were sent are removed** — a chip staged while the send was in
+flight stays staged, and a chip that failed upload stays visible as failed. On any rejection the draft
+and every chip are kept, so nothing typed or attached is lost. Chips are addressed by id, never by
+position. Staged images are not persisted across process death.
 
 **Acceptance criteria**
 
 - [x] Send is blocked while any upload is pending, then carries the id.
 - [x] An image-only send posts blank text with the ready ids.
-- [x] A send with text and images clears both on `Done`.
+- [x] A send with text and images clears the draft and the sent chips on `Done`.
+- [x] An image staged while a send is in flight survives the settle and is not sent.
+- [x] A failed chip is still there after a settled send.
 - [x] A rejection keeps the chips and the draft.
+- [x] Removal addresses the chip by id, so a list change cannot drop the wrong one.
 - [x] `canSend` needs text or a ready image and no pending upload.
 - [x] The app sends no command kind; the dashboard selects it from the body.
 
@@ -87,13 +93,19 @@ that footer, live and after the transcript is rebuilt.
 
 ## F21-R6 · Share an image into the open session (Should)
 
-An image-bound share arriving while the session screen is open stages into that session's composer
-(`AppNavHost` keeps the route instead of pushing the picker; `PiSessionScreen` ingests the draft and
-merges its text) rather than starting the chat-target flow. This is the only genuinely new wiring in
-the feature; the F14 intake itself is unchanged.
+An image-bound share arriving while the session screen is open goes to that session's composer rather
+than starting the chat-target flow. Because the top-level routing defers on the *route*, the session
+screen owns whatever it deferred, and `shareIngestFor` is the one rule that decides what happens to it:
+**stage** when the session can take commands, **refuse visibly** (`Session ended — image not attached`
+rendered under the read-only line) when the dashboard is known not to be live, **hold** in every
+transient state. A held share is not stranded: the routing re-evaluates when the session screen closes,
+so leaving it sends the share to the normal picker.
 
 **Acceptance criteria**
 
+- [x] The decision is one pure rule over the session state, not a branch in the composable.
+- [x] A live, current session stages; a known-ended session gets the typed refusal and the share is consumed.
+- [x] A not-yet-current session holds the share, and closing the session screen releases it to the picker.
 - [x] A shared draft stages its images and merges its text.
 - [x] A shared draft with blank text keeps the draft.
 - [x] A shared draft over the cap refuses the rest; an oversized shared image is refused while the rest stage.
@@ -133,6 +145,20 @@ whole chain is exercised. Two image-only sends through *Photo library → chip �
 - Mirrored events: `{"text": "", "image_count": 1, "origin": "extension"}`.
 - `pi-image-only-bubble-092643.png` — the empty bubble with `+1 image`, rendered live.
 - `pi3-cold-restore-093641.png` — the same bubble after `force-stop` + cold reopen, from replay.
+
+Review round on PR #515 (2026-12-05, request changes). Four code findings, all confirmed against the
+tree before being changed:
+
+| finding | fix | test |
+|---|---|---|
+| chips staged during a send were uploaded, never sent, and vanished on settle (`send()` cleared the whole list) | settle removes only the ids that were sent | `an image staged while a send is in flight survives the settle` |
+| failed chips were cleared silently by the same line | same fix — a failed chip is not in the sent set, so it stays | `a failed chip stays visible after a settled send` |
+| chips were removed by index, racing a list change | `onRemoveAttachment(id: Long)` through the strip, composer and screen | `removing a chip drops it by id` |
+| a share deferred to an ended session was staged by nobody and routed by nothing | `shareIngestFor` (stage / refuse visibly / hold) + the routing re-evaluating when the session screen closes; the ended-session branch of `PiComposer` now renders the notice | `PiShareIngestTest` (5 cases), `a share refused for an ended session names why` |
+
+Dashboard: `/v1/attachments` returned any id's bytes without checking the row's `session_id`, while
+the send path enforced ownership. Now a foreign id is `unknown_attachment`, tested in both directions
+(`test_attachment_fetch_refuses_an_attachment_of_another_session` fails against the previous line).
 
 Outstanding, named rather than glossed:
 

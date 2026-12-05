@@ -105,20 +105,25 @@ internal class PiSessionViewModel(
         }
     }
 
-    fun onRemoveAttachment(index: Int) {
+    fun onRemoveAttachment(id: Long) {
         val current = _composerState.value
         _composerState.value = current.copy(
-            stagedImages = current.stagedImages.filterIndexed { i, _ -> i != index },
+            stagedImages = current.stagedImages.filterNot { it.id == id },
         )
+    }
+
+    fun onShareRefused() {
+        _composerState.value = _composerState.value.copy(notice = SHARE_SESSION_ENDED)
     }
 
     fun send() {
         val server = runtime.commandServer() ?: return
         val current = _composerState.value
         if (!current.canSend) return
-        val attachmentIds = current.stagedImages
-            .filter { it.state == PiAttachmentState.READY }
-            .mapNotNull { it.serverId }
+        val sent = current.stagedImages
+            .filter { it.state == PiAttachmentState.READY && it.serverId != null }
+        val attachmentIds = sent.mapNotNull { it.serverId }
+        val sentIds = sent.map { it.id }.toSet()
         _composerState.value = current.copy(sending = true)
         viewModelScope.launch {
             try {
@@ -127,7 +132,11 @@ internal class PiSessionViewModel(
                 val settled = outcome == PiCommandOutcome.Done || outcome == PiCommandOutcome.Pending
                 _composerState.value = _composerState.value.copy(
                     draft = if (settled) "" else _composerState.value.draft,
-                    stagedImages = if (settled) emptyList() else _composerState.value.stagedImages,
+                    stagedImages = if (settled) {
+                        _composerState.value.stagedImages.filterNot { it.id in sentIds }
+                    } else {
+                        _composerState.value.stagedImages
+                    },
                     notice = if (settled) null else outcomeMessage(outcome),
                 )
             } finally {

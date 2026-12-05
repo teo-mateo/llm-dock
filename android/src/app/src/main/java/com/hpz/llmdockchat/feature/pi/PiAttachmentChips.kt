@@ -90,7 +90,7 @@ fun rememberPiAttachmentEntries(
 }
 
 @Composable
-fun PiAttachmentStrip(staged: List<PiStagedImage>, onRemove: (Int) -> Unit) {
+fun PiAttachmentStrip(staged: List<PiStagedImage>, onRemove: (Long) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -98,8 +98,8 @@ fun PiAttachmentStrip(staged: List<PiStagedImage>, onRemove: (Int) -> Unit) {
             .testTag("pi_attachment_strip"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        staged.forEachIndexed { index, image ->
-            PiAttachmentChip(image = image, onRemove = { onRemove(index) })
+        staged.forEach { image ->
+            PiAttachmentChip(image = image, onRemove = { onRemove(image.id) })
         }
     }
 }

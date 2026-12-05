@@ -3,6 +3,8 @@ package com.hpz.llmdockchat.feature.pi
 import com.hpz.llmdockchat.data.model.PiCommandOutcome
 import com.hpz.llmdockchat.data.model.Rejection
 
+const val SHARE_SESSION_ENDED = "Session ended — image not attached"
+
 fun outcomeMessage(outcome: PiCommandOutcome): String? = when (outcome) {
     PiCommandOutcome.Done -> null
     PiCommandOutcome.Pending -> "Sent — pi will pick it up"
