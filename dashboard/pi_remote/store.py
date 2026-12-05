@@ -3,6 +3,7 @@ import threading
 from contextlib import contextmanager
 from typing import Iterator, Optional
 
+from .attachment_store import AttachmentStore
 from .command_store import CommandStore
 from .event_store import EventStore
 from .prompt_store import PromptStore
@@ -23,6 +24,7 @@ class PiRemoteDB:
         self.events = EventStore(self)
         self.commands = CommandStore(self)
         self.prompts = PromptStore(self)
+        self.attachments = AttachmentStore(self)
 
     def _get_conn(self) -> sqlite3.Connection:
         if self._persistent_conn is not None:

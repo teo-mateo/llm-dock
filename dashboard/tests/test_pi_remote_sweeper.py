@@ -1,5 +1,6 @@
 import threading
 
+from pi_remote.api_json import ATTACHMENT_TTL_MS
 from pi_remote.contract import STALE_AFTER_MS
 from pi_remote.events import Event, EventsFrame
 from pi_remote.frames import HelloFrame
@@ -127,4 +128,27 @@ def test_sweeper_purges_at_most_once_per_hour():
     assert calls == [1000, 1000 + PURGE_INTERVAL_MS]
     sweeper.sweep(1000 + PURGE_INTERVAL_MS + 1)
     assert len(calls) == 2
+    store.close()
+
+
+def test_sweeper_purges_expired_attachments():
+    store = PiRemoteDB(":memory:")
+    registry = PresenceRegistry()
+    attachment_id = store.attachments.insert("s1", "image/jpeg", b"x", 1000)
+    sweeper = StaleSweeper(registry, store, clock=lambda: 1000)
+    sweeper.sweep(1000)
+    assert store.attachments.get(attachment_id) is not None
+    assert sweeper.sweep(1000 + ATTACHMENT_TTL_MS + 1) == []
+    assert store.attachments.get(attachment_id) is None
+    store.close()
+
+
+def test_sweeper_keeps_fresh_attachments():
+    store = PiRemoteDB(":memory:")
+    registry = PresenceRegistry()
+    attachment_id = store.attachments.insert("s1", "image/jpeg", b"x", 1000)
+    sweeper = StaleSweeper(registry, store, clock=lambda: 1000)
+    sweeper.sweep(1000)
+    sweeper.sweep(1000 + PURGE_INTERVAL_MS)
+    assert store.attachments.get(attachment_id) is not None
     store.close()

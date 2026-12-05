@@ -50,6 +50,8 @@ import com.hpz.llmdockchat.feature.pi.PiSessionScreen
 import com.hpz.llmdockchat.feature.pi.PiSessionViewModel
 import com.hpz.llmdockchat.feature.pi.PiSessionsScreen
 import com.hpz.llmdockchat.feature.pi.PiSessionsViewModel
+import com.hpz.llmdockchat.feature.pi.PiShareIngest
+import com.hpz.llmdockchat.feature.pi.shareIngestFor
 import com.hpz.llmdockchat.feature.share.ShareTargetScreen
 import com.hpz.llmdockchat.feature.share.ShareTargetViewModel
 import com.hpz.llmdockchat.feature.thread.ThreadScreen
@@ -99,14 +101,19 @@ fun AppNavHost(
     // effect once the graph has a current destination — during a restore the
     // route is not settled yet at composition — and the push is single-top.
     val pendingShare by container.sharedDraftStore.pending.collectAsState()
-    LaunchedEffect(pendingShare) {
-        if (pendingShare == null) return@LaunchedEffect
+    val piSessionOpen = navController.currentBackStackEntryAsState().value
+        ?.destination?.route == Destinations.PI_SESSION
+    LaunchedEffect(pendingShare, piSessionOpen) {
+        val share = pendingShare ?: return@LaunchedEffect
         val route = navController.awaitReadyDestination(SHARE_NAV_READY_TIMEOUT_MS)
             ?: return@LaunchedEffect
+        val imageForOpenPiSession = route == Destinations.PI_SESSION &&
+            (share.importing || share.attachments.isNotEmpty())
         if (route == Destinations.CONNECT ||
             route == Destinations.SHARE_PICKER ||
             route == Destinations.NEW_CHAT ||
-            route == Destinations.NEW_CHAT_SUMMARIZE
+            route == Destinations.NEW_CHAT_SUMMARIZE ||
+            imageForOpenPiSession
         ) {
             return@LaunchedEffect
         }
@@ -240,6 +247,8 @@ fun AppNavHost(
                             key = key,
                             runtime = container.piSessionRuntime(key),
                             commandsRepository = container.piCommandsRepository,
+                            attachmentsRepository = container.piAttachmentsRepository,
+                            attachmentImporter = container.attachmentImporter,
                         )
                     }
                 },
@@ -258,6 +267,22 @@ fun AppNavHost(
                 }
             }
             LaunchedEffect(Unit) { viewModel.start() }
+            val pendingShare by container.sharedDraftStore.pending.collectAsState()
+            LaunchedEffect(pendingShare, state) {
+                val share = pendingShare ?: return@LaunchedEffect
+                if (share.importing || share.attachments.isEmpty()) return@LaunchedEffect
+                when (shareIngestFor(viewModel.state.value)) {
+                    PiShareIngest.STAGE -> {
+                        viewModel.ingestSharedDraft(share)
+                        container.sharedDraftStore.clearPending()
+                    }
+                    PiShareIngest.REFUSE_ENDED -> {
+                        viewModel.onShareRefused()
+                        container.sharedDraftStore.clearPending()
+                    }
+                    PiShareIngest.HOLD -> Unit
+                }
+            }
             PiSessionScreen(
                 state = state,
                 composerState = composerState,
@@ -265,6 +290,9 @@ fun AppNavHost(
                 onDraftChange = viewModel::onDraftChange,
                 onSend = viewModel::send,
                 onStop = viewModel::stop,
+                onImportAttachment = viewModel::onImportAttachment,
+                onAttachmentFailed = viewModel::onAttachmentFailed,
+                onRemoveAttachment = viewModel::onRemoveAttachment,
             )
         }
 

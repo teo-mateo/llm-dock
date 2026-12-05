@@ -2,6 +2,7 @@ import logging
 import threading
 from typing import Callable, List, Optional, Tuple
 
+from .api_json import ATTACHMENT_TTL_MS
 from .command_queue import CommandQueue
 from .contract import END_REASON_STALE
 from .publishing import PublishCallback, publish_session
@@ -62,6 +63,10 @@ class StaleSweeper:
                 self.store.events.purge_old(now)
             except Exception:
                 logger.exception("pi remote: event retention purge failed")
+            try:
+                self.store.attachments.purge_expired(now - ATTACHMENT_TTL_MS)
+            except Exception:
+                logger.exception("pi remote: attachment expiry purge failed")
             self._last_purge_ms = now
         return keys
 

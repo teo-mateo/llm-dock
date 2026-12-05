@@ -79,6 +79,15 @@ CREATE TABLE IF NOT EXISTS pi_prompts (
 
 CREATE INDEX IF NOT EXISTS idx_pi_prompts_session_status
     ON pi_prompts(session_id, instance_id, status);
+
+CREATE TABLE IF NOT EXISTS pi_attachments (
+    id         TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    mime_type  TEXT NOT NULL,
+    data       BLOB NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+);
 """
 
 UPSERT_PROMPT_SQL = """

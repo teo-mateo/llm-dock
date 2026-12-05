@@ -1,8 +1,12 @@
 package com.hpz.llmdockchat.feature.pi
 
 import androidx.lifecycle.viewModelScope
+import com.hpz.llmdockchat.core.attachment.AttachmentImporter
+import com.hpz.llmdockchat.testing.CannedPiReader
+import com.hpz.llmdockchat.testing.FakePiAttachmentsRepository
 import com.hpz.llmdockchat.testing.FakePiCommandsRepository
 import com.hpz.llmdockchat.testing.MainDispatcherRule
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -29,7 +33,13 @@ class PiCachedCommandsTest {
         fixture.store.enqueue(fixture.store.generation(seed.identity), seed).await()
         val transport = DrivenPiTransport()
         val commands = FakePiCommandsRepository()
-        val viewModel = PiSessionViewModel(seed.identity.key, fixture.runtime(transport, seed.identity.key), commands)
+        val viewModel = PiSessionViewModel(
+            seed.identity.key,
+            fixture.runtime(transport, seed.identity.key),
+            commands,
+            FakePiAttachmentsRepository(),
+            AttachmentImporter(CannedPiReader(), Dispatchers.Unconfined),
+        )
         try {
             viewModel.start()
             runCurrent()

@@ -7,6 +7,8 @@ from urllib.parse import urlsplit
 
 from scenarios import NAMES, sessions
 from transcript import TranscriptFixture
+import attachments_http
+import session_http
 import transcript_http
 
 
@@ -15,6 +17,7 @@ class FixtureState:
         self.condition = threading.Condition()
         self.name = "empty"
         self.version = 0
+        self.attachments = attachments_http.FixtureAttachmentState()
         self._transcript = None
 
     def select(self, name):
@@ -73,6 +76,10 @@ class Handler(BaseHTTPRequestHandler):
         path = target.path
         if transcript_http.get(self, path, target.query):
             return
+        if attachments_http.get(self, path):
+            return
+        if session_http.get(self, path):
+            return
         if path == "/api/health":
             self.respond(200, {"status": "healthy"})
         elif path == "/api/auth/verify":
@@ -90,7 +97,7 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if length < 0 or length > 4096:
+            if length < 0 or length > self.max_post_length(path):
                 raise ValueError("invalid body length")
             raw = self.rfile.read(length)
             if path == "/api/auth/session":
@@ -100,11 +107,17 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/__fixture/scenario":
                 self.server.state.select(json.loads(raw)["name"])
                 self.respond(200, {"scenario": self.server.state.name})
+            elif attachments_http.post(self, path, json.loads(raw)):
+                pass
             else:
                 self.respond(404, {"error": "fixture_path_not_supported"})
         except (ValueError, KeyError, TypeError):
             self.close_connection = True
             self.respond(400, {"error": "invalid_fixture_request"})
+
+    def max_post_length(self, path):
+        # An upload body is a whole data URL; everything else stays tiny.
+        return 16 * 1024 * 1024 if attachments_http.UPLOAD_PATH.match(path) else 4096
 
     def do_DELETE(self):
         if not transcript_http.delete(self, urlsplit(self.path).path):

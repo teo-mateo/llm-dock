@@ -43,6 +43,8 @@ class ArchitectureDependencyTest {
         ("newchat" to "conversations") to "list",
         ("newchat" to "modelpicker") to "picker",
         ("newchat" to "toolspicker") to "picker",
+        ("pi" to "share") to "share-ingest",
+        ("pi" to "thread") to "attachment-chips",
         ("share" to "conversations") to "row",
         ("share" to "modelpicker") to "model",
         ("thread" to "modelpicker") to "picker",

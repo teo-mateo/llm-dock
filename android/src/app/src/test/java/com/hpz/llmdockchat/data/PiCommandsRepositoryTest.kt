@@ -108,6 +108,36 @@ class PiCommandsRepositoryTest {
     }
 
     @Test
+    fun `posts staged attachment ids with the text`() = runTest {
+        server.enqueue(MockResponse.Builder().body("""{"command_id":"cmd-1","ok":true,"error":null}""").build())
+
+        repository.send(key, "look at this", listOf("att-1", "att-2"))
+
+        val request = server.takeRequest()
+        assertEquals("""{"text":"look at this","attachments":["att-1","att-2"]}""", request.body?.utf8())
+    }
+
+    @Test
+    fun `400 invalid_attachments is INVALID_ATTACHMENTS`() = runTest {
+        server.enqueue(MockResponse.Builder().code(400).body("""{"error":"invalid_attachments"}""").build())
+
+        assertEquals(
+            PiCommandOutcome.Rejected(Rejection.INVALID_ATTACHMENTS),
+            repository.send(key, "hello", listOf("att-1")),
+        )
+    }
+
+    @Test
+    fun `400 attachment_not_found is ATTACHMENT_NOT_FOUND`() = runTest {
+        server.enqueue(MockResponse.Builder().code(400).body("""{"error":"attachment_not_found"}""").build())
+
+        assertEquals(
+            PiCommandOutcome.Rejected(Rejection.ATTACHMENT_NOT_FOUND),
+            repository.send(key, "hello", listOf("att-1")),
+        )
+    }
+
+    @Test
     fun `abort posts to the abort path`() = runTest {
         server.enqueue(MockResponse.Builder().body("""{"command_id":"cmd-1","ok":true,"error":null}""").build())
 

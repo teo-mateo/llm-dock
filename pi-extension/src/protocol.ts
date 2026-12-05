@@ -13,6 +13,7 @@ export const PATHS = {
   events: "/v1/events",
   commandsPoll: "/v1/commands/poll",
   commandResults: "/v1/command-results",
+  attachments: "/v1/attachments",
 } as const;
 
 export type WirePath = (typeof PATHS)[keyof typeof PATHS];
@@ -93,6 +94,20 @@ export type CommandResultsFields = {
 
 export type CommandResultsFrame = CommandResultsFields & { protocol: number; type: "command_results" };
 
+export type AttachmentsFetchFields = {
+  session_id: string;
+  instance_id: string;
+  ids: string[];
+};
+
+export type AttachmentsFetchFrame = AttachmentsFetchFields & { protocol: number; type: "attachments_fetch" };
+
+export type AttachmentRecord = {
+  id: string;
+  mime_type: string;
+  data: string;
+};
+
 export type EventsFields = {
   session_id: string;
   instance_id: string;
@@ -110,6 +125,7 @@ export type ServerResponse = {
   server_time?: number;
   acked_seq?: number;
   commands?: Command[];
+  attachments?: AttachmentRecord[];
 };
 
 export function buildHello(fields: HelloFields): HelloFrame {
@@ -134,6 +150,10 @@ export function buildCommandsPoll(fields: CommandsPollFields): CommandsPollFrame
 
 export function buildCommandResults(fields: CommandResultsFields): CommandResultsFrame {
   return { protocol: PROTOCOL_VERSION, type: "command_results", ...fields };
+}
+
+export function buildAttachmentsFetch(fields: AttachmentsFetchFields): AttachmentsFetchFrame {
+  return { protocol: PROTOCOL_VERSION, type: "attachments_fetch", ...fields };
 }
 
 export function parseResponse(text: string): ServerResponse | null {

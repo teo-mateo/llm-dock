@@ -45,3 +45,27 @@ test("content hash normalizes whitespace and counts images", () => {
   assert.equal(contentHash("  hello\r\nworld  ", 0), contentHash("hello\nworld", 0));
   assert.notEqual(contentHash("hello", 1), contentHash("hello", 0));
 });
+
+test("tracked entries default to no attachment ids", () => {
+  const delivery = new Delivery();
+  delivery.track("c1", "hello", 0, 100);
+  assert.deepEqual(delivery.settle()[0].attachmentIds, []);
+});
+
+test("tracked entries carry attachment ids for settle re-fetch", () => {
+  const delivery = new Delivery();
+  delivery.track("c1", "look", 2, 100, ["a1", "a2"]);
+  const [entry] = delivery.settle();
+  assert.deepEqual(entry.attachmentIds, ["a1", "a2"]);
+  assert.equal(entry.text, "look");
+  assert.equal(entry.contentHash, contentHash("look", 2));
+});
+
+test("image-count matching is unchanged when ids are tracked", () => {
+  const delivery = new Delivery();
+  delivery.track("c1", "look", 2, 100, ["a1", "a2"]);
+  assert.equal(delivery.observe("look", 0), null);
+  assert.equal(delivery.observe("look", 1), null);
+  assert.equal(delivery.observe("look", 2), "c1");
+  assert.equal(delivery.pending(), 0);
+});

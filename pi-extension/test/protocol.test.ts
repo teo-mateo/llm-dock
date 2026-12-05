@@ -2,7 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  PATHS,
   PROTOCOL_VERSION,
+  buildAttachmentsFetch,
   buildBye,
   buildHeartbeat,
   buildEvents,
@@ -89,4 +91,19 @@ test("classifyResponse distinguishes bad_frame from rejection", () => {
 test("parseResponse carries acked_seq", () => {
   const response = parseResponse(JSON.stringify({ ok: true, protocol: 1, acked_seq: 3 }));
   assert.equal(response?.acked_seq, 3);
+});
+
+test("buildAttachmentsFetch stamps protocol and type", () => {
+  assert.equal(PATHS.attachments, "/v1/attachments");
+  const frame = buildAttachmentsFetch({ session_id: "s1", instance_id: "i1", ids: ["a1", "a2"] });
+  assert.equal(frame.protocol, PROTOCOL_VERSION);
+  assert.equal(frame.type, "attachments_fetch");
+  assert.deepEqual(frame.ids, ["a1", "a2"]);
+});
+
+test("classifyResponse maps unknown_attachment to rejected", () => {
+  assert.equal(
+    classifyResponse(400, JSON.stringify({ ok: false, protocol: 1, error: "unknown_attachment" })),
+    "rejected",
+  );
 });

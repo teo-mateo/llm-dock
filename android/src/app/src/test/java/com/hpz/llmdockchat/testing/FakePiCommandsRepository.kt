@@ -19,13 +19,20 @@ class FakePiCommandsRepository : PiCommandsRepository(
 ) {
     var sendOutcome: PiCommandOutcome = PiCommandOutcome.Done
     var sentText: String? = null
+    var sentAttachmentIds: List<String>? = null
     var abortCalled = false
     var sentServer: BaseUrl? = null
     var abortServer: BaseUrl? = null
 
-    override suspend fun send(key: PiSessionKey, text: String, server: BaseUrl?): PiCommandOutcome {
+    override suspend fun send(
+        key: PiSessionKey,
+        text: String,
+        attachmentIds: List<String>,
+        server: BaseUrl?,
+    ): PiCommandOutcome {
         sentServer = server
         sentText = text
+        sentAttachmentIds = attachmentIds
         return sendOutcome
     }
 

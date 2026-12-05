@@ -51,9 +51,13 @@ fun PiSessionScreen(
     onDraftChange: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
+    onImportAttachment: (String, String) -> Unit,
+    onAttachmentFailed: (String) -> Unit,
+    onRemoveAttachment: (Long) -> Unit,
 ) {
     val colors = LlmTheme.colors
     val loaded = state as? PiSessionUiState.Loaded
+    val entries = rememberPiAttachmentEntries(onImportAttachment, onAttachmentFailed)
     var showTextSize by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(colors.appGradient)) {
         Scaffold(
@@ -94,7 +98,15 @@ fun PiSessionScreen(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
-                    is PiSessionUiState.Loaded -> PiSessionLoaded(state, composerState, onDraftChange, onSend, onStop)
+                    is PiSessionUiState.Loaded -> PiSessionLoaded(
+                        state,
+                        composerState,
+                        onDraftChange,
+                        onSend,
+                        onStop,
+                        onRemoveAttachment,
+                        entries,
+                    )
                 }
             }
         }
@@ -181,6 +193,8 @@ private fun PiSessionLoaded(
     onDraftChange: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
+    onRemoveAttachment: (Long) -> Unit,
+    entries: PiAttachmentEntries,
 ) {
     val summary = state.summary
     Column(Modifier.fillMaxSize()) {
@@ -203,9 +217,14 @@ private fun PiSessionLoaded(
                 sending = composerState.sending,
                 stopping = composerState.stopping,
                 notice = composerState.notice,
+                stagedImages = composerState.stagedImages,
+                canSend = composerState.canSend,
                 onDraftChange = onDraftChange,
                 onSend = onSend,
                 onStop = onStop,
+                onRemoveAttachment = onRemoveAttachment,
+                onPickImage = entries.onPickImage,
+                onTakePhoto = entries.onTakePhoto,
             )
         }
     }

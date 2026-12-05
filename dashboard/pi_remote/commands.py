@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from typing import Any, Optional, Tuple
 
+from .limits import MAX_ATTACHMENTS_PER_MESSAGE
 from .wire_types import is_int, is_nullable_str
 
 MAX_WAIT_MS = 25000
@@ -25,6 +26,13 @@ class CommandResultsFrame:
     session_id: str
     instance_id: str
     results: Tuple[CommandResult, ...]
+
+
+@dataclass(frozen=True)
+class AttachmentsFetchFrame:
+    session_id: str
+    instance_id: str
+    ids: Tuple[str, ...]
 
 
 def _parse_command_result(raw: Any) -> Optional[CommandResult]:
@@ -79,4 +87,28 @@ def parse_command_results(body: Any) -> Optional[CommandResultsFrame]:
         session_id=session_id,
         instance_id=instance_id,
         results=tuple(results),
+    )
+
+
+def parse_attachments_fetch(body: Any) -> Optional[AttachmentsFetchFrame]:
+    if not isinstance(body, dict):
+        return None
+    session_id = body.get("session_id")
+    instance_id = body.get("instance_id")
+    if not isinstance(session_id, str) or not session_id:
+        return None
+    if not isinstance(instance_id, str) or not instance_id:
+        return None
+    raw_ids = body.get("ids")
+    if not isinstance(raw_ids, list) or not 1 <= len(raw_ids) <= MAX_ATTACHMENTS_PER_MESSAGE:
+        return None
+    ids = []
+    for raw in raw_ids:
+        if not isinstance(raw, str) or not raw:
+            return None
+        ids.append(raw)
+    return AttachmentsFetchFrame(
+        session_id=session_id,
+        instance_id=instance_id,
+        ids=tuple(ids),
     )

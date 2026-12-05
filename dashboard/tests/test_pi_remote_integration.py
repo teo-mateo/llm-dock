@@ -3,7 +3,7 @@ import json
 import os
 import socket
 
-from pi_remote.contract import MAX_EVENTS_BODY_BYTES
+from pi_remote.contract import MAX_EVENTS_BODY_BYTES, MAX_FETCH_BODY_BYTES
 from pi_remote.handler import PiRemoteHandler
 from pi_remote.listener import UdsListener
 from pi_remote.registry import PresenceRegistry
@@ -248,6 +248,28 @@ def test_listener_rejects_oversize_content_length(tmp_path):
 
     status, payload = _post_declared_length(
         socket_path, "/v1/events", MAX_EVENTS_BODY_BYTES + 1
+    )
+    assert status == 400
+    assert payload == {"ok": False, "protocol": 1, "error": "bad_frame"}
+
+    listener.stop()
+    store.close()
+
+
+def test_listener_rejects_oversize_attachments_content_length(tmp_path):
+    directory = tmp_path / "sockdir"
+    directory.mkdir()
+    os.chmod(directory, 0o700)
+    socket_path = str(directory / "pi.sock")
+    store = PiRemoteDB(str(tmp_path / "pi_remote.db"))
+    handler = PiRemoteHandler(PresenceRegistry(), store)
+    listener = UdsListener(
+        socket_path, lambda method, path, body: handler.handle(method, path, body, now_ms())
+    )
+    listener.start()
+
+    status, payload = _post_declared_length(
+        socket_path, "/v1/attachments", MAX_FETCH_BODY_BYTES + 1
     )
     assert status == 400
     assert payload == {"ok": False, "protocol": 1, "error": "bad_frame"}

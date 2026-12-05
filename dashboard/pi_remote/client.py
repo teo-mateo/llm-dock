@@ -1,9 +1,10 @@
-from typing import Any, Callable, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
+from .api_json import MAX_ATTACHMENTS_PER_MESSAGE, parse_attachment_body
 from .bus import BusMessage, EventBus, SessionKey, Subscription
 from .command_queue import CommandQueue
 from .commands import CommandResult
-from .limits import RateLimiter
+from .limits import UPLOAD_BUCKET_MAX, RateLimiter
 from .publishing import bus_publisher, publish_children
 from .read_model import (
     EventPage,
@@ -16,7 +17,9 @@ from .read_model import (
 from .registry import PresenceRegistry
 from .store import PiRemoteDB
 
-SUPPORTED_COMMANDS = frozenset({"send_message", "abort", "answer_prompt"})
+SUPPORTED_COMMANDS = frozenset(
+    {"send_message", "send_message_images", "abort", "answer_prompt"}
+)
 
 
 class PiRemoteClient:
@@ -34,6 +37,7 @@ class PiRemoteClient:
         self.bus = bus
         self.queue = queue
         self.limiter = limiter
+        self.upload_limiter = RateLimiter(max_events=UPLOAD_BUCKET_MAX)
         self.clock = clock
 
     def subscribe(self, key: Optional[SessionKey] = None) -> Subscription:
@@ -91,9 +95,50 @@ class PiRemoteClient:
             return "unknown_session"
         pending = self.queue.drop_key(key)
         self.store.commands.drop([command.command_id for command in pending], now)
+        self.store.attachments.purge_for_session(key[0])
         self.store.sessions.delete(key[0], key[1])
         self.bus.publish(BusMessage("removed", key))
         publish_children(self.store, self.registry, bus_publisher(self.bus), key[0], now)
+        return None
+
+    def upload_attachment(
+        self, session_id: str, body: Any
+    ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+        now = self.clock()
+        if not self.store.sessions.exists(session_id):
+            return None, "unknown_session"
+        if not self.upload_limiter.allow(session_id, now):
+            return None, "rate_limited"
+        attachment, error = parse_attachment_body(body)
+        if error is not None:
+            return None, error
+        attachment_id = self.store.attachments.insert(
+            session_id, attachment.mime_type, attachment.data, now
+        )
+        return (
+            {
+                "id": attachment_id,
+                "mime_type": attachment.mime_type,
+                "size_bytes": len(attachment.data),
+            },
+            None,
+        )
+
+    def _validate_image_refs(
+        self, key: SessionKey, args: Mapping[str, Any]
+    ) -> Optional[str]:
+        attachments = args.get("attachments")
+        if (
+            not isinstance(attachments, list)
+            or not attachments
+            or len(attachments) > MAX_ATTACHMENTS_PER_MESSAGE
+            or any(not isinstance(item, str) or not item for item in attachments)
+        ):
+            return "invalid_attachments"
+        for attachment_id in attachments:
+            row = self.store.attachments.get(attachment_id)
+            if row is None or row["session_id"] != key[0]:
+                return "attachment_not_found"
         return None
 
     def send_command(
@@ -104,6 +149,10 @@ class PiRemoteClient:
             return None, "pi_session_offline"
         if kind not in SUPPORTED_COMMANDS:
             return None, "unsupported_command"
+        if kind == "send_message_images":
+            ref_error = self._validate_image_refs(key, args)
+            if ref_error is not None:
+                return None, ref_error
         if not self.limiter.allow(key, now):
             return None, "rate_limited"
         command = self.queue.enqueue(key, kind, args, now)

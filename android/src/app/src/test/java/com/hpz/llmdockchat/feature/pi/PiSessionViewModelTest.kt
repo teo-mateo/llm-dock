@@ -1,14 +1,19 @@
 package com.hpz.llmdockchat.feature.pi
 
 import androidx.lifecycle.viewModelScope
+import com.hpz.llmdockchat.core.attachment.AttachmentImporter
+import com.hpz.llmdockchat.core.attachment.AttachmentReader
 import com.hpz.llmdockchat.core.error.AppError
 import com.hpz.llmdockchat.core.net.ApiException
 import com.hpz.llmdockchat.core.net.SseTransport
+import com.hpz.llmdockchat.data.PiAttachmentsRepository
 import com.hpz.llmdockchat.data.PiCommandsRepository
 import com.hpz.llmdockchat.data.model.PiCommandOutcome
 import com.hpz.llmdockchat.data.model.PiSessionKey
 import com.hpz.llmdockchat.data.model.Rejection
 import com.hpz.llmdockchat.feature.pi.transcript.PiItem
+import com.hpz.llmdockchat.testing.CannedPiReader
+import com.hpz.llmdockchat.testing.FakePiAttachmentsRepository
 import com.hpz.llmdockchat.testing.FakePiCommandsRepository
 import com.hpz.llmdockchat.testing.FakeSseTransport
 import com.hpz.llmdockchat.testing.MainDispatcherRule
@@ -48,11 +53,15 @@ class PiSessionViewModelTest {
     private fun viewModel(
         transport: SseTransport,
         commands: PiCommandsRepository = FakePiCommandsRepository(),
+        attachments: PiAttachmentsRepository = FakePiAttachmentsRepository(),
+        reader: AttachmentReader = CannedPiReader(),
         clock: () -> Long = System::currentTimeMillis,
     ): PiSessionViewModel = PiSessionViewModel(
         key,
         PiRuntimeFixture(temporary.newFolder(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined).also { cacheScopes += it }).runtime(transport),
         commands,
+        attachments,
+        AttachmentImporter(reader, Dispatchers.Unconfined),
         clock,
     ).also { viewModels += it }
 

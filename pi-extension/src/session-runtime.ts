@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext, ExtensionEvent, SessionStartEvent } from "@earendil-works/pi-coding-agent";
 
+import { createDashboardAttachmentPort } from "./attachment-port.ts";
 import { CommandPoller } from "./command-poller.ts";
 import { Delivery } from "./delivery.ts";
 import { userMessageContent } from "./message-content.ts";
 import { createAnswerPromptHandler, RemotePrompts } from "./remote-prompts.ts";
 import { createSendMessageHandler, type SendPort } from "./send-message.ts";
+import { buildContentParts, createSendMessageImagesHandler } from "./send-message-images.ts";
 
 import type { Activity } from "./activity.ts";
 import type { RemoteConfig } from "./config.ts";
@@ -50,11 +52,11 @@ export function createSessionRuntime(options: SessionRuntimeOptions): SessionRun
   const delivery = new Delivery();
   const sendPort: SendPort = {
     isIdle: () => options.ctx.isIdle(),
-    send: (text, mode) => {
+    send: (content, mode) => {
       if (mode === "steer") {
-        options.pi.sendUserMessage(text, { deliverAs: "steer", expandPromptTemplates: false });
+        options.pi.sendUserMessage(content, { deliverAs: "steer", expandPromptTemplates: false });
       } else {
-        options.pi.sendUserMessage(text, { expandPromptTemplates: false });
+        options.pi.sendUserMessage(content, { expandPromptTemplates: false });
       }
     },
     notify: (text) => options.ctx.ui.notify(text),
@@ -90,6 +92,32 @@ export function createSessionRuntime(options: SessionRuntimeOptions): SessionRun
     emit: (event) => sender?.enqueue(event),
     clock,
   });
+  const attachmentPort = createDashboardAttachmentPort({
+    socketPath: options.config.socketPath,
+    sessionId: () => presence.status().sessionId,
+    instanceId: () => presence.status().instanceId,
+  });
+  const resendSettled = async (): Promise<void> => {
+    for (const entry of delivery.settle()) {
+      try {
+        if (entry.attachmentIds.length === 0) {
+          sendPort.send(entry.text, "turn");
+          continue;
+        }
+        const fetched = await attachmentPort.fetch(entry.attachmentIds);
+        if (!fetched.ok) {
+          options.ctx.ui.notify(
+            `📱 re-send skipped for ${entry.commandId}: attachment fetch failed`,
+            "error",
+          );
+          continue;
+        }
+        sendPort.send(buildContentParts(entry.text, fetched.attachments), "turn");
+      } catch {
+        options.ctx.ui.notify(`📱 re-send failed for ${entry.commandId}`, "error");
+      }
+    }
+  };
   poller = new CommandPoller({
     socketPath: options.config.socketPath,
     presence,
@@ -97,6 +125,7 @@ export function createSessionRuntime(options: SessionRuntimeOptions): SessionRun
     handlers: {
       abort: () => options.ctx.abort(),
       send_message: createSendMessageHandler(sendPort, delivery, clock.now),
+      send_message_images: createSendMessageImagesHandler(sendPort, delivery, attachmentPort, clock.now),
       answer_prompt: createAnswerPromptHandler(remotePrompts),
     },
   });
@@ -121,7 +150,7 @@ export function createSessionRuntime(options: SessionRuntimeOptions): SessionRun
         const user = userMessageContent(event.message);
         if (user) delivery.observe(user.text, user.imageCount);
       } else if (event.type === "agent_settled") {
-        for (const entry of delivery.settle()) sendPort.send(entry.text, "turn");
+        void resendSettled();
       }
     },
     pause: async () => {

@@ -4,6 +4,7 @@ export type Tracked = {
   sentAt: number;
   resent: boolean;
   text: string;
+  attachmentIds: string[];
 };
 
 export function contentHash(text: string, imageCount: number): string {
@@ -14,13 +15,14 @@ export function contentHash(text: string, imageCount: number): string {
 export class Delivery {
   private readonly entries: Tracked[] = [];
 
-  track(commandId: string, text: string, imageCount: number, now: number): void {
+  track(commandId: string, text: string, imageCount: number, now: number, attachmentIds: string[] = []): void {
     this.entries.push({
       commandId,
       contentHash: contentHash(text, imageCount),
       sentAt: now,
       resent: false,
       text,
+      attachmentIds,
     });
   }
 
