@@ -27,6 +27,7 @@ from service_ops.config_checks import PortInUse, ValidationFailed
 from service_recreate import NOT_FOUND, recreate
 from service_start_guard import check_start, current_statuses, finish_start
 from inspector.supervisor import proxy_supervisor
+from litellm_gateway.follower import gateway_follower
 
 logger = logging.getLogger(__name__)
 
@@ -280,6 +281,7 @@ def create_service():
         }
         if outcome.warnings:
             response["warnings"] = outcome.warnings
+        gateway_follower.schedule()
         return jsonify(response), 201
 
     except Exception as e:
@@ -326,6 +328,7 @@ def update_service(service_name):
             response["recreate_error"] = outcome.recreate_error
         if outcome.warnings:
             response["warnings"] = outcome.warnings
+        gateway_follower.schedule()
         return jsonify(response), 200
 
     except Exception as e:
@@ -343,6 +346,7 @@ def delete_service(service_name):
         if isinstance(outcome, OpError):
             return _op_error(outcome)
 
+        gateway_follower.schedule()
         return jsonify(
             {
                 "success": True,
@@ -378,6 +382,7 @@ def rename_service(service_name):
         if isinstance(outcome, OpError):
             return _op_error(outcome)
 
+        gateway_follower.schedule()
         return jsonify(
             {
                 "success": True,

@@ -36,7 +36,8 @@ def published(config_path):
 
 class TestRunningRoutes:
     def test_running_chat_services_get_an_alias_route(self):
-        routes = running_routes([PROVIDER_ROUTE], SERVICES_DB, {"vllm-model-a", "llamacpp-model-b"})
+        routes, skipped = running_routes([PROVIDER_ROUTE], SERVICES_DB, {"vllm-model-a", "llamacpp-model-b"})
+        assert skipped == []
         assert routes == [
             PROVIDER_ROUTE,
             {"model": "model-b", "service": "llamacpp-model-b"},
@@ -45,19 +46,21 @@ class TestRunningRoutes:
 
     def test_written_route_to_a_stopped_service_is_dropped(self):
         written = [{"model": "a", "service": "vllm-model-a"}, PROVIDER_ROUTE]
-        assert running_routes(written, SERVICES_DB, set()) == [PROVIDER_ROUTE]
+        assert running_routes(written, SERVICES_DB, set()) == ([PROVIDER_ROUTE], [])
 
     def test_written_route_to_a_running_service_is_not_duplicated(self):
         written = [{"model": "custom-a", "service": "vllm-model-a"}]
-        assert running_routes(written, SERVICES_DB, {"vllm-model-a"}) == written
+        assert running_routes(written, SERVICES_DB, {"vllm-model-a"}) == (written, [])
 
     def test_written_model_name_wins_a_collision(self):
         written = [{"model": "model-b", "provider": "mistral", "upstream_model": "x"}]
-        assert running_routes(written, SERVICES_DB, {"llamacpp-model-b"}) == written
+        routes, skipped = running_routes(written, SERVICES_DB, {"llamacpp-model-b"})
+        assert routes == written
+        assert skipped == ["skipped automatic route for 'llamacpp-model-b': model name 'model-b' is already published"]
 
     @pytest.mark.parametrize("service", ["vllm-embeddings", "ds4-nokey", "litellm-gateway", "not-in-db"])
     def test_unroutable_running_services_get_no_route(self, service):
-        assert running_routes([PROVIDER_ROUTE], SERVICES_DB, {service}) == [PROVIDER_ROUTE]
+        assert running_routes([PROVIDER_ROUTE], SERVICES_DB, {service}) == ([PROVIDER_ROUTE], [])
 
     def test_without_running_set_written_routes_resolve_as_before(self):
         written = [{"model": "a", "service": "vllm-model-a"}]
@@ -87,9 +90,15 @@ class TestRenderReadsTheSnapshot:
         config = gateway_config([{"model": "a", "service": "vllm-model-a"}])
         assert published(self.render(config)) == ["a"]
 
-    def test_files_module_never_talks_to_docker(self):
-        import litellm_gateway.files as files
-        assert not hasattr(files, "docker")
+    def test_render_never_talks_to_docker(self, gateway_dir, monkeypatch):
+        import docker
+
+        def refuse():
+            raise AssertionError("render asked Docker")
+
+        monkeypatch.setattr(docker, "from_env", refuse)
+        litellm_gateway.write_running_snapshot("litellm-gateway", {"vllm-model-a"})
+        litellm_gateway.compose_context("litellm-gateway", follower_config([PROVIDER_ROUTE]), SERVICES_DB)
 
     def test_hash_follows_the_rendered_files(self, gateway_dir):
         config = follower_config([PROVIDER_ROUTE])
@@ -200,6 +209,62 @@ class TestFollower:
         follower.sync_now()
         rendered = yaml.safe_load(open(stack).read())["services"]["litellm-gateway"]["labels"]
         assert rendered[litellm_gateway.CONFIG_HASH_LABEL] == litellm_gateway.config_hash("litellm-gateway")
+
+    def test_a_failed_rebuild_is_retried_on_the_next_sync(self, stack, gateway_dir, monkeypatch):
+        running = {"vllm-model-a"}
+        follower, _, recreated = self.make(stack, running)
+        real_rebuild = ComposeManager.rebuild_compose_file
+
+        def broken(self):
+            raise RuntimeError("compose config failed")
+
+        monkeypatch.setattr(ComposeManager, "rebuild_compose_file", broken)
+        with pytest.raises(RuntimeError):
+            follower.sync_now()
+        assert litellm_gateway.read_running_snapshot("litellm-gateway") is None
+
+        monkeypatch.setattr(ComposeManager, "rebuild_compose_file", real_rebuild)
+        assert follower.sync_now() == ["litellm-gateway"]
+        assert litellm_gateway.read_running_snapshot("litellm-gateway") == running
+
+    def test_one_broken_gateway_does_not_block_another(self, stack, gateway_dir, monkeypatch):
+        manager = ComposeManager(stack)
+        services = manager.list_services_in_db()
+        services["second-gateway"] = {**follower_config([PROVIDER_ROUTE]), "port": 3378}
+        manager.save_services_db(services)
+        manager.rebuild_compose_file()
+        follower, _, recreated = self.make(
+            stack, {"vllm-model-a"}, applied={"litellm-gateway": "", "second-gateway": ""}
+        )
+        (gateway_dir / "litellm-gateway" / "gateway.env").unlink()
+        monkeypatch.setattr(ComposeManager, "rebuild_compose_file", lambda self: None)
+        assert follower.sync_now() == ["second-gateway"]
+
+    def test_service_writes_schedule_a_sync(self, monkeypatch):
+        import routes.services as services_route
+        from types import SimpleNamespace
+
+        calls = []
+        monkeypatch.setattr(services_route.gateway_follower, "schedule", lambda: calls.append(1))
+        outcome = SimpleNamespace(
+            name="x", port=1, api_key="k", configured_image="i", warnings=[], restarted=False, recreate_error=None,
+            old_name="x", new_name="y",
+        )
+        monkeypatch.setattr(services_route.service_ops, "create", lambda deps, data: outcome)
+        monkeypatch.setattr(services_route.service_ops, "update", lambda deps, name, data: outcome)
+        monkeypatch.setattr(services_route.service_ops, "delete", lambda deps, name: outcome)
+        monkeypatch.setattr(services_route.service_ops, "rename", lambda deps, name, new: outcome)
+        monkeypatch.setenv("DASHBOARD_TOKEN", "t")
+        from app import create_app
+
+        client = create_app(config={"TESTING": True, "DASHBOARD_TOKEN": "t"}).test_client()
+        auth = {"Authorization": "Bearer t"}
+        assert client.post("/api/services", json={"a": 1}, headers=auth).status_code == 201
+        assert client.put("/api/services/x", json={"a": 1}, headers=auth).status_code == 200
+        assert client.delete("/api/services/x", headers=auth).status_code == 200
+        assert client.post("/api/services/x/rename", json={"new_name": "y"}, headers=auth).status_code == 200
+        assert len(calls) == 4
+
 
     @pytest.mark.parametrize("event", [
         {"service_name": "vllm-model-a", "action": "create"},

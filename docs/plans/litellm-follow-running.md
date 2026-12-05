@@ -32,9 +32,18 @@ whether their upstream runs or not.
   inside the debounce is still applied (the review of #513 caught the earlier
   "recreate only if *my* write changed the file" rule losing exactly that).
 - **Lifecycle**: `gateway_follower` is a module singleton, started in
-  `create_app()` next to the other supervisors and stopped at exit. It acts on
-  `start` / `die` / `destroy` of non-gateway services, debounced 3 s, and runs
-  once at boot to catch changes made while the dashboard was down.
+  `create_app()` next to the other supervisors and stopped at exit
+  (`LLM_DOCK_GATEWAY_FOLLOWER=0` turns it off; the test suite does). A sync
+  is scheduled (3 s debounce) on `start` / `die` / `destroy` of a non-gateway
+  service, after every service create / update / delete / rename through the
+  dashboard (so turning the flag on applies without waiting for an unrelated
+  model event), and once at boot.
+- **Failure**: a sync whose compose rebuild raises restores the previous
+  snapshots, so the change is retried on the next sync instead of counting as
+  applied. One gateway failing its hash check does not stop another from being
+  recreated, and a failed recreate is logged as a warning.
+- **Skips are reported**: an automatic route that loses a model-name collision
+  is a render warning, not a silent omission.
 
 ## Why a recreate, not a reload
 

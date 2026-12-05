@@ -7,7 +7,7 @@ from compose_manager import ComposeManager
 from db_lock import SERVICES_DB_LOCK
 from flag_metadata import GATEWAY_ENGINES
 
-from .files import config_hash, write_running_snapshot
+from .files import config_hash, read_running_snapshot, restore_running_snapshot, write_running_snapshot
 from .routes import follows_running
 
 logger = logging.getLogger(__name__)
@@ -96,7 +96,9 @@ class GatewayFollower:
             logger.exception("litellm follow_running sync failed")
 
     def sync_now(self) -> List[str]:
-        """Returns the gateways it recreated."""
+        """Returns the gateways it recreated. A failed rebuild restores the
+        previous snapshots, so the change is retried on the next sync instead
+        of counting as applied."""
         deps = self._deps
         if deps is None:
             return []
@@ -106,17 +108,32 @@ class GatewayFollower:
             if not followers:
                 return []
             running = deps.running()
-            if any([write_running_snapshot(name, running) for name in followers]):
-                manager.rebuild_compose_file()
+            previous = {name: read_running_snapshot(name) for name in followers}
+            changed = [name for name in followers if write_running_snapshot(name, running)]
+            if changed:
+                try:
+                    manager.rebuild_compose_file()
+                except Exception:
+                    for name in changed:
+                        restore_running_snapshot(name, previous[name])
+                    raise
             stale = [n for n in followers if _needs_recreate(deps, n)]
         for name in stale:
-            logger.info(f"litellm '{name}' routes follow running models: {deps.recreate(name)}")
+            result = deps.recreate(name)
+            if result.get("error"):
+                logger.warning(f"litellm '{name}': recreate to follow running models failed: {result['error']}")
+            else:
+                logger.info(f"litellm '{name}' recreated to follow running models")
         return stale
 
 
 def _needs_recreate(deps: FollowerDeps, name: str) -> bool:
-    applied = deps.applied_hash(name)
-    return applied is not None and applied != config_hash(name)
+    try:
+        applied = deps.applied_hash(name)
+        return applied is not None and applied != config_hash(name)
+    except Exception:
+        logger.exception(f"litellm '{name}': cannot compare the applied config")
+        return False
 
 
 def _is_follower(cfg: Dict) -> bool:

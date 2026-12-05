@@ -91,7 +91,8 @@ def create_app(config=None):
     )
     pi_remote_supervisor.start()
 
-    gateway_follower.start(gateway_follower_deps(app.config.get("COMPOSE_FILE", COMPOSE_FILE)), event_manager)
+    if os.environ.get("LLM_DOCK_GATEWAY_FOLLOWER", "1") != "0":
+        gateway_follower.start(gateway_follower_deps(app.config.get("COMPOSE_FILE", COMPOSE_FILE)), event_manager)
 
     @app.route("/login")
     def login():

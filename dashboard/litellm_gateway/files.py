@@ -72,6 +72,13 @@ def write_running_snapshot(service_name: str, running: Set[str]) -> bool:
     return True
 
 
+def restore_running_snapshot(service_name: str, previous: Optional[Set[str]]) -> None:
+    if previous is None:
+        _snapshot_path(service_name).unlink(missing_ok=True)
+    else:
+        _atomic_write(_snapshot_path(service_name), json.dumps(sorted(previous)), 0o644)
+
+
 def config_hash(service_name: str) -> str:
     directory = service_dir(service_name)
     digest = hashlib.sha256()

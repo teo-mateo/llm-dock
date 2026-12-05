@@ -142,22 +142,24 @@ def follows_running(config: Dict[str, Any]) -> bool:
 
 def running_routes(
     routes: List[Dict[str, Any]], services_db: Dict[str, Any], running: Set[str]
-) -> List[Dict[str, Any]]:
+) -> Tuple[List[Dict[str, Any]], List[str]]:
     """Provider routes always; dock routes only to running services; plus one
     `alias -> service` route per running chat service no written route covers.
-    A written route wins a model-name collision."""
+    A written route wins a model-name collision; the loser is reported."""
     kept = [r for r in routes if "service" not in r or r["service"] in running]
     taken_models = {r["model"] for r in kept}
     taken_services = {r["service"] for r in routes if "service" in r}
+    skipped: List[str] = []
     for name in sorted(running):
         if name in taken_services or _dock_skip_reason(services_db, name):
             continue
         model = services_db[name].get("alias") or name
         if model in taken_models:
+            skipped.append(f"skipped automatic route for '{name}': model name '{model}' is already published")
             continue
         kept.append({"model": model, "service": name})
         taken_models.add(model)
-    return kept
+    return kept, skipped
 
 
 def resolve_routes(
@@ -210,9 +212,11 @@ def check_and_resolve(
     errors = validate_routes(routes)
     if errors:
         return [], [f"routes not rendered: {e}" for e in errors]
+    skipped: List[str] = []
     if running is not None:
-        routes = running_routes(routes, services_db, running)
-    return resolve_routes(routes, services_db, provider_lookup)
+        routes, skipped = running_routes(routes, services_db, running)
+    resolved, warnings = resolve_routes(routes, services_db, provider_lookup)
+    return resolved, skipped + warnings
 
 
 def render_config(resolved: List[ResolvedRoute]) -> str:

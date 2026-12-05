@@ -720,6 +720,7 @@ Each top-level key is a service name (matches `container_name`). Fields:
 | `inspect_upstream_port` | int | Optional, server-owned. Allocated from the 34000–34999 band at first enable and kept after disable; a `POST`/`PUT /api/services` body cannot set it (the write routes strip it). Never a container flag |
 | `reasoning_levels` | string | Optional, chat-only. Comma-separated level names the model accepts (`"off,low,medium,xhigh"`). Never a container flag — inert in compose rendering, like `favorite` |
 | `volumes` | list | Optional, **vLLM only** — extra bind mounts as `"src:dst[:mode]"` strings, appended to the container's own mounts. Operator-authored and unvalidated, like `params` |
+| `follow_running` | bool | Optional, **litellm gateways only**. When true the gateway publishes exactly the running models: provider routes always, written `service` routes only while that service runs, plus an `alias -> service` route per other running chat service. Kept current by `litellm_gateway.follower` (see *The LiteLLM gateway recreates when a model starts or stops*) |
 
 `MANDATORY_FIELDS` in `flag_metadata.py` is what `POST /api/services` requires:
 `port`, `alias`, `api_key` plus `model_path` for every type except vLLM, which
@@ -933,6 +934,22 @@ after first start.
 `PUT /api/services/<name>` merges into the stored entry (`existing.update(data)`),
 so a hand-written `volumes` list survives a dashboard edit that never mentions it.
 A client that sends `volumes: []` does clear it.
+
+### The LiteLLM gateway recreates when a model starts or stops
+
+With `follow_running: true` on a `litellm` service, `litellm_gateway.follower`
+(a singleton started in `create_app()`) is the only code that asks Docker what
+runs. It records that as `dashboard/litellm/<gateway>/running.json`; compose
+rendering reads the snapshot and stamps a config hash on the gateway container
+(`llm-dock.litellm-config`). A model `start`/`die`/`destroy`, or any service
+create/update/delete/rename through the dashboard, schedules a sync (3 s
+debounce), and a running gateway whose label differs from its files is
+**force-recreated: its in-flight requests are dropped, provider routes
+included.** LiteLLM reads its config only at startup, so there is no reload.
+A hand edit of `services.json` from the CLI is only picked up at the next sync:
+restart the dashboard, or start/stop any model. `LLM_DOCK_GATEWAY_FOLLOWER=0`
+disables the follower (the test suite sets it). Design:
+`docs/plans/litellm-follow-running.md`.
 
 ### Only host-side traffic is captured by the inspector
 
