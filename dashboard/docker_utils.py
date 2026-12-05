@@ -371,6 +371,21 @@ def get_service_container(service_name):
     return containers[0] if containers else None
 
 
+def running_service_names() -> set[str]:
+    containers = docker.from_env().containers.list(
+        filters={"label": [f"com.docker.compose.project={COMPOSE_PROJECT}"], "status": "running"}
+    )
+    return {c.labels.get("com.docker.compose.service") for c in containers} - {None}
+
+
+def running_container_label(service_name: str, label: str) -> str | None:
+    """None when the service has no running container."""
+    container = get_service_container(service_name)
+    if container is None or container.status != "running":
+        return None
+    return container.labels.get(label, "")
+
+
 def control_service(service_name, action):
     """Control a service (start/stop/restart)"""
     container = get_service_container(service_name)

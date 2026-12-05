@@ -16,19 +16,25 @@ whether their upstream runs or not.
 - `routes` is still mandatory and validated as written; the running filter is
   applied after validation, so an empty running set is not an error.
 
-## Where
+## Where — one owner per fact
 
-- `litellm_gateway/routes.py` — `running_routes()`, the pure selection.
-- `litellm_gateway/files.py` — `sync()` renders and writes only on change and
-  reports it; `running_services()` lists running compose containers. Compose
-  rendering uses the same path, so a rebuild and the follower never disagree.
-  If Docker cannot be listed, the written routes render unfiltered.
-- `litellm_gateway/follower.py` — `GatewayFollower`, registered on the Docker
-  event manager in `create_app()`. Acts on `start` / `die` / `destroy` of
-  non-gateway services, debounced 3 s, re-renders every following gateway under
-  `SERVICES_DB_LOCK`, then recreates the ones whose files changed (only if they
-  are running). One sync is scheduled at boot to catch changes made while the
-  dashboard was down.
+- **What runs**: `GatewayFollower` (`litellm_gateway/follower.py`) is the only
+  code that asks Docker (`docker_utils.running_service_names`). It records the
+  answer as the gateway's `running.json` next to its config.
+- **What is rendered**: `files.ensure()`, called by every compose rebuild,
+  renders `config.yaml` + `gateway.env` from `services.json` and that
+  snapshot, never from Docker. No snapshot yet means the written routes render
+  unfiltered. `running_routes()` in `routes.py` is the pure selection.
+- **What the container runs**: the template stamps
+  `llm-dock.litellm-config=<hash of both files>` on the gateway container. The
+  follower recreates a running gateway whose label differs from the current
+  files, so it does not matter who rendered them: a compose rebuild landing
+  inside the debounce is still applied (the review of #513 caught the earlier
+  "recreate only if *my* write changed the file" rule losing exactly that).
+- **Lifecycle**: `gateway_follower` is a module singleton, started in
+  `create_app()` next to the other supervisors and stopped at exit. It acts on
+  `start` / `die` / `destroy` of non-gateway services, debounced 3 s, and runs
+  once at boot to catch changes made while the dashboard was down.
 
 ## Why a recreate, not a reload
 

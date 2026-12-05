@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import litellm_gateway
 from compose_manager import ComposeManager
 from litellm_gateway import check_and_resolve
-from litellm_gateway.follower import GatewayFollower
+from litellm_gateway.follower import FollowerDeps, GatewayFollower
 from litellm_gateway.routes import running_routes
 from litellm_gateway_fixtures import NO_PROVIDERS, SERVICES_DB, gateway_config, providers
 from service_ops.config_checks import validate
@@ -65,37 +65,71 @@ class TestRunningRoutes:
         assert [r.model for r in resolved] == ["a"] and warnings == []
 
 
-class TestSync:
-    def test_reports_change_only_when_the_files_change(self, gateway_dir):
+class TestRenderReadsTheSnapshot:
+    def render(self, config):
+        return litellm_gateway.ensure("litellm-gateway", config, SERVICES_DB, MISTRAL)[0]
+
+    def test_follow_running_renders_the_snapshot(self, gateway_dir):
         config = follower_config([PROVIDER_ROUTE])
-        args = ("litellm-gateway", config, SERVICES_DB, MISTRAL)
+        assert litellm_gateway.write_running_snapshot("litellm-gateway", {"vllm-model-a"})
+        assert published(self.render(config)) == ["large", "model-a"]
+        assert not litellm_gateway.write_running_snapshot("litellm-gateway", {"vllm-model-a"})
 
-        cfg, _, _, changed = litellm_gateway.sync(*args, running_lookup=lambda: {"vllm-model-a"})
-        assert changed and published(cfg) == ["large", "model-a"]
-        assert not litellm_gateway.sync(*args, running_lookup=lambda: {"vllm-model-a"})[3]
+        assert litellm_gateway.write_running_snapshot("litellm-gateway", set())
+        assert published(self.render(config)) == ["large"]
 
-        cfg, _, _, changed = litellm_gateway.sync(*args, running_lookup=lambda: set())
-        assert changed and published(cfg) == ["large"]
+    def test_no_snapshot_keeps_the_written_routes(self, gateway_dir):
+        config = follower_config([{"model": "a", "service": "vllm-model-a"}])
+        assert published(self.render(config)) == ["a"]
 
-    def test_gateway_without_the_flag_never_asks_docker(self, gateway_dir):
-        def boom():
-            raise AssertionError("running lookup called")
+    def test_gateway_without_the_flag_ignores_the_snapshot(self, gateway_dir):
+        litellm_gateway.write_running_snapshot("litellm-gateway", set())
+        config = gateway_config([{"model": "a", "service": "vllm-model-a"}])
+        assert published(self.render(config)) == ["a"]
 
-        cfg, _, _, _ = litellm_gateway.sync(
-            "litellm-gateway", gateway_config([{"model": "a", "service": "vllm-model-a"}]),
-            SERVICES_DB, NO_PROVIDERS, running_lookup=boom,
-        )
-        assert published(cfg) == ["a"]
+    def test_files_module_never_talks_to_docker(self):
+        import litellm_gateway.files as files
+        assert not hasattr(files, "docker")
 
-    def test_docker_failure_keeps_the_written_routes(self, gateway_dir):
-        def down():
-            raise RuntimeError("docker down")
+    def test_hash_follows_the_rendered_files(self, gateway_dir):
+        config = follower_config([PROVIDER_ROUTE])
+        litellm_gateway.write_running_snapshot("litellm-gateway", set())
+        self.render(config)
+        before = litellm_gateway.config_hash("litellm-gateway")
+        litellm_gateway.write_running_snapshot("litellm-gateway", {"vllm-model-a"})
+        self.render(config)
+        assert litellm_gateway.config_hash("litellm-gateway") != before
 
-        cfg, _, _, _ = litellm_gateway.sync(
-            "litellm-gateway", follower_config([{"model": "a", "service": "vllm-model-a"}]),
-            SERVICES_DB, NO_PROVIDERS, running_lookup=down,
-        )
-        assert published(cfg) == ["a"]
+
+class FakeScheduler:
+    def __init__(self):
+        self.pending = []
+
+    def __call__(self, delay, fn):
+        entry = [fn]
+        self.pending.append(entry)
+        return lambda: entry.clear()
+
+    def fire(self):
+        live = [e[0] for e in self.pending if e]
+        self.pending = []
+        for fn in live:
+            fn()
+
+    @property
+    def armed(self):
+        return sum(1 for e in self.pending if e)
+
+
+class FakeEvents:
+    def __init__(self):
+        self.callbacks = []
+
+    def register_callback(self, cb):
+        self.callbacks.append(cb)
+
+    def unregister_callback(self, cb):
+        self.callbacks.remove(cb)
 
 
 class TestFollower:
@@ -108,30 +142,64 @@ class TestFollower:
         services["litellm-gateway"] = follower_config([{"model": "a", "service": "vllm-model-a"}])
         services["plain-gateway"] = gateway_config([{"model": "b", "service": "llamacpp-model-b"}])
         manager.save_services_db(services)
+        manager.rebuild_compose_file()
         return str(compose_file)
 
-    def make(self, compose_file, running):
+    def make(self, compose_file, running, applied=None):
+        """`applied` maps gateway -> container label; a running container that
+        was recreated takes the label of the files it was created from."""
         recreated = []
-        follower = GatewayFollower(
-            compose_file,
-            lambda name: recreated.append(name) or {"restarted": True},
-            running_lookup=lambda: running,
-            debounce_s=3600,
-        )
-        return follower, recreated
+        applied = {"litellm-gateway": "", "plain-gateway": ""} if applied is None else applied
 
-    def test_recreates_only_changed_follow_running_gateways(self, stack, gateway_dir):
+        def recreate(name):
+            recreated.append(name)
+            applied[name] = litellm_gateway.config_hash(name)
+            return {"restarted": True}
+
+        deps = FollowerDeps(
+            compose_file=compose_file,
+            running=lambda: running,
+            applied_hash=lambda name: applied.get(name),
+            recreate=recreate,
+            schedule=FakeScheduler(),
+        )
+        follower = GatewayFollower()
+        follower.start(deps, FakeEvents())
+        deps.schedule.pending.clear()
+        return follower, deps, recreated
+
+    def test_recreates_only_when_the_container_is_behind(self, stack, gateway_dir):
         running = {"vllm-model-a"}
-        follower, recreated = self.make(stack, running)
+        follower, _, recreated = self.make(stack, running)
 
         assert follower.sync_now() == ["litellm-gateway"]
-        assert recreated == ["litellm-gateway"]
         assert follower.sync_now() == []
 
         running.add("llamacpp-model-b")
         assert follower.sync_now() == ["litellm-gateway"]
         assert published(gateway_dir / "litellm-gateway" / "config.yaml") == ["a", "model-b"]
         assert recreated == ["litellm-gateway", "litellm-gateway"]
+
+    def test_a_rebuild_inside_the_debounce_is_still_applied(self, stack, gateway_dir):
+        running = {"vllm-model-a"}
+        follower, _, recreated = self.make(stack, running)
+        follower.sync_now()
+
+        running.add("llamacpp-model-b")
+        litellm_gateway.write_running_snapshot("litellm-gateway", running)
+        ComposeManager(stack).rebuild_compose_file()
+        assert follower.sync_now() == ["litellm-gateway"]
+
+    def test_a_stopped_gateway_is_never_recreated(self, stack, gateway_dir):
+        follower, _, recreated = self.make(stack, {"vllm-model-a"}, applied={})
+        assert follower.sync_now() == [] and recreated == []
+        assert published(gateway_dir / "litellm-gateway" / "config.yaml") == ["a"]
+
+    def test_compose_label_carries_the_config_hash(self, stack, gateway_dir):
+        follower, _, _ = self.make(stack, {"vllm-model-a"})
+        follower.sync_now()
+        rendered = yaml.safe_load(open(stack).read())["services"]["litellm-gateway"]["labels"]
+        assert rendered[litellm_gateway.CONFIG_HASH_LABEL] == litellm_gateway.config_hash("litellm-gateway")
 
     @pytest.mark.parametrize("event", [
         {"service_name": "vllm-model-a", "action": "create"},
@@ -141,25 +209,36 @@ class TestFollower:
         {"type": "metadata-changed", "service": "vllm-model-a"},
     ])
     def test_ignored_events_schedule_nothing(self, stack, event):
-        follower, _ = self.make(stack, set())
+        follower, deps, _ = self.make(stack, set())
         follower.on_event(event)
-        assert follower._timer is None
+        assert deps.schedule.armed == 0
 
     @pytest.mark.parametrize("action", ["start", "die", "destroy"])
-    def test_model_lifecycle_events_schedule_a_sync(self, stack, action):
-        follower, _ = self.make(stack, set())
+    def test_model_lifecycle_events_debounce_into_one_sync(self, stack, action):
+        follower, deps, recreated = self.make(stack, {"vllm-model-a"})
         follower.on_event({"service_name": "vllm-model-a", "action": action})
-        assert follower._timer is not None
-        follower._timer.cancel()
+        follower.on_event({"service_name": "llamacpp-model-b", "action": action})
+        assert deps.schedule.armed == 1
+        deps.schedule.fire()
+        assert recreated == ["litellm-gateway"]
+
+    def test_stop_unregisters_and_cancels(self, stack):
+        follower, deps, _ = self.make(stack, set())
+        events = follower._event_manager
+        follower.schedule()
+        follower.stop()
+        assert events.callbacks == [] and deps.schedule.armed == 0
+        follower.on_event({"service_name": "vllm-model-a", "action": "start"})
+        assert deps.schedule.armed == 0
 
     def test_nothing_scheduled_when_no_gateway_follows(self, tmp_path, gateway_dir):
         compose_file = tmp_path / "docker-compose.yml"
         compose_file.write_text(COMPOSE)
         manager = ComposeManager(str(compose_file), services_db_file=str(tmp_path / "services.json"))
         manager.save_services_db({"vllm-model-a": dict(SERVICES_DB["vllm-model-a"])})
-        follower, _ = self.make(str(compose_file), set())
+        follower, deps, _ = self.make(str(compose_file), set())
         follower.on_event({"service_name": "vllm-model-a", "action": "start"})
-        assert follower._timer is None
+        assert deps.schedule.armed == 0
 
 
 @pytest.mark.parametrize("value", ["yes", 1, None])

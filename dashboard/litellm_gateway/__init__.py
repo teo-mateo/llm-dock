@@ -7,15 +7,17 @@ passes through. Design: issue #507.
 """
 
 from .files import (
+    CONFIG_HASH_LABEL,
     compose_context,
+    config_hash,
     ensure,
     provider_lookup,
+    read_running_snapshot,
     remove,
     route_warnings,
     routes_dir,
-    running_services,
     service_dir,
-    sync,
+    write_running_snapshot,
 )
 from .routes import (
     ProviderCreds,
@@ -31,6 +33,9 @@ from .routes import (
 )
 
 __all__ = [
+    "CONFIG_HASH_LABEL",
+    "config_hash",
+    "read_running_snapshot",
     "ProviderCreds",
     "ResolvedRoute",
     "check_and_resolve",
@@ -46,8 +51,7 @@ __all__ = [
     "route_warnings",
     "routes_dir",
     "running_routes",
-    "running_services",
     "service_dir",
-    "sync",
+    "write_running_snapshot",
     "validate_routes",
 ]

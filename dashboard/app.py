@@ -24,8 +24,7 @@ from inspector.supervisor import proxy_supervisor
 from model_proxy.supervisor import model_proxy_supervisor
 from pi_remote.supervisor import pi_remote_supervisor
 from services import event_manager
-from litellm_gateway.follower import GatewayFollower
-from service_ops.wiring import recreate_if_running
+from litellm_gateway.follower import default_deps as gateway_follower_deps, gateway_follower
 
 
 def create_app(config=None):
@@ -62,10 +61,6 @@ def create_app(config=None):
 
     # Initialize benchmarking subsystem
     compose_file = app.config.get("COMPOSE_FILE", COMPOSE_FILE)
-
-    gateway_follower = GatewayFollower(compose_file, lambda name: recreate_if_running(compose_file, name))
-    event_manager.register_callback(gateway_follower.on_event)
-    gateway_follower.schedule()
     db_path = app.config.get("BENCHMARK_DB_PATH")
     init_benchmarking(app, compose_file, db_path=db_path)
 
@@ -94,6 +89,8 @@ def create_app(config=None):
         db_path=app.config.get("PI_REMOTE_DB_PATH"),
     )
     pi_remote_supervisor.start()
+
+    gateway_follower.start(gateway_follower_deps(app.config.get("COMPOSE_FILE", COMPOSE_FILE)), event_manager)
 
     @app.route("/login")
     def login():
@@ -156,6 +153,7 @@ atexit.register(event_manager.stop)
 atexit.register(proxy_supervisor.stop_all)
 atexit.register(model_proxy_supervisor.stop_all)
 atexit.register(pi_remote_supervisor.stop_all)
+atexit.register(gateway_follower.stop)
 
 if __name__ == "__main__":
     app = create_app()
