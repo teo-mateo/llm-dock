@@ -108,6 +108,7 @@ def compose_context(service_name: str, config: Dict[str, Any], services_db: Dict
         "api_key": config["api_key"],
         "gateway_config": str(gateway_config),
         "gateway_env": str(gateway_env),
+        "config_label": CONFIG_HASH_LABEL,
         "config_hash": config_hash(service_name),
     }
 

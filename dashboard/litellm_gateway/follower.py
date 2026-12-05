@@ -5,11 +5,9 @@ from typing import Callable, Dict, List, Optional, Set
 
 from compose_manager import ComposeManager
 from db_lock import SERVICES_DB_LOCK
-from docker_utils import running_container_label, running_service_names
 from flag_metadata import GATEWAY_ENGINES
-from service_ops.wiring import recreate_if_running
 
-from .files import CONFIG_HASH_LABEL, config_hash, write_running_snapshot
+from .files import config_hash, write_running_snapshot
 from .routes import follows_running
 
 logger = logging.getLogger(__name__)
@@ -127,11 +125,3 @@ def _is_follower(cfg: Dict) -> bool:
 
 gateway_follower = GatewayFollower()
 
-
-def default_deps(compose_file: str) -> FollowerDeps:
-    return FollowerDeps(
-        compose_file=compose_file,
-        running=running_service_names,
-        applied_hash=lambda name: running_container_label(name, CONFIG_HASH_LABEL),
-        recreate=lambda name: recreate_if_running(compose_file, name),
-    )

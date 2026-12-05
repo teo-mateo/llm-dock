@@ -3,10 +3,8 @@
     container_name: {{ service_name }}
     restart: no
 
-    # What this container was created from; litellm_gateway.follower compares
-    # it with the files on disk to decide on a recreate.
     labels:
-      llm-dock.litellm-config: "{{ config_hash }}"
+      {{ config_label }}: "{{ config_hash }}"
 
     ports:
       - "{{ port }}:4000"

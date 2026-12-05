@@ -24,7 +24,8 @@ from inspector.supervisor import proxy_supervisor
 from model_proxy.supervisor import model_proxy_supervisor
 from pi_remote.supervisor import pi_remote_supervisor
 from services import event_manager
-from litellm_gateway.follower import default_deps as gateway_follower_deps, gateway_follower
+from litellm_gateway.follower import gateway_follower
+from service_ops.wiring import gateway_follower_deps
 
 
 def create_app(config=None):
