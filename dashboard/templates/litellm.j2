@@ -3,6 +3,9 @@
     container_name: {{ service_name }}
     restart: no
 
+    labels:
+      {{ config_label }}: "{{ config_hash }}"
+
     ports:
       - "{{ port }}:4000"
 

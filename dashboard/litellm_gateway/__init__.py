@@ -6,12 +6,26 @@ gateway.env during compose rendering, the one seam every name/port/key change
 passes through. Design: issue #507.
 """
 
-from .files import compose_context, ensure, provider_lookup, remove, route_warnings, routes_dir, service_dir
+from .files import (
+    CONFIG_HASH_LABEL,
+    compose_context,
+    config_hash,
+    ensure,
+    provider_lookup,
+    read_running_snapshot,
+    remove,
+    route_warnings,
+    routes_dir,
+    service_dir,
+    write_running_snapshot,
+)
 from .routes import (
     ProviderCreds,
     ResolvedRoute,
     check_and_resolve,
+    follows_running,
     rename_routed_service,
+    running_routes,
     render_config,
     render_env,
     resolve_routes,
@@ -19,11 +33,15 @@ from .routes import (
 )
 
 __all__ = [
+    "CONFIG_HASH_LABEL",
+    "config_hash",
+    "read_running_snapshot",
     "ProviderCreds",
     "ResolvedRoute",
     "check_and_resolve",
     "compose_context",
     "ensure",
+    "follows_running",
     "provider_lookup",
     "remove",
     "rename_routed_service",
@@ -32,6 +50,8 @@ __all__ = [
     "resolve_routes",
     "route_warnings",
     "routes_dir",
+    "running_routes",
     "service_dir",
+    "write_running_snapshot",
     "validate_routes",
 ]

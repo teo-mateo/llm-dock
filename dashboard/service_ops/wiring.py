@@ -5,10 +5,18 @@ from dataclasses import replace
 import config
 import tabby_keys
 from compose_manager import ComposeManager
-from docker_utils import control_service, get_docker_services, get_service_container
+from docker_utils import (
+    control_service,
+    get_docker_services,
+    get_service_container,
+    running_container_label,
+    running_service_names,
+)
 from key_rotation import rotate_keys_in_db
 from inspector.ports import allocate_upstream_port
 from inspector.supervisor import proxy_supervisor
+from litellm_gateway import CONFIG_HASH_LABEL
+from litellm_gateway.follower import FollowerDeps
 import port_conflicts
 from port_conflicts import next_free_port
 from service_recreate import restart_if_running
@@ -125,6 +133,15 @@ def set_inspect_deps(compose_file: str, allocate=None, recreate=None, status=Non
         allocate_upstream_port=allocate or allocate_upstream_port,
         recreate_if_running=recreate or (lambda name: recreate_if_running(compose_file, name)),
         proxy_status=status or (lambda: proxy_supervisor.status()),
+    )
+
+
+def gateway_follower_deps(compose_file: str) -> FollowerDeps:
+    return FollowerDeps(
+        compose_file=compose_file,
+        running=running_service_names,
+        applied_hash=lambda name: running_container_label(name, CONFIG_HASH_LABEL),
+        recreate=lambda name: recreate_if_running(compose_file, name),
     )
 
 

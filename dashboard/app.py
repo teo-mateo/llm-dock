@@ -24,6 +24,8 @@ from inspector.supervisor import proxy_supervisor
 from model_proxy.supervisor import model_proxy_supervisor
 from pi_remote.supervisor import pi_remote_supervisor
 from services import event_manager
+from litellm_gateway.follower import gateway_follower
+from service_ops.wiring import gateway_follower_deps
 
 
 def create_app(config=None):
@@ -89,6 +91,9 @@ def create_app(config=None):
     )
     pi_remote_supervisor.start()
 
+    if os.environ.get("LLM_DOCK_GATEWAY_FOLLOWER", "1") != "0":
+        gateway_follower.start(gateway_follower_deps(app.config.get("COMPOSE_FILE", COMPOSE_FILE)), event_manager)
+
     @app.route("/login")
     def login():
         return auth.login_page()
@@ -150,6 +155,7 @@ atexit.register(event_manager.stop)
 atexit.register(proxy_supervisor.stop_all)
 atexit.register(model_proxy_supervisor.stop_all)
 atexit.register(pi_remote_supervisor.stop_all)
+atexit.register(gateway_follower.stop)
 
 if __name__ == "__main__":
     app = create_app()

@@ -1,17 +1,21 @@
+import hashlib
+import json
 import logging
 import os
 import shutil
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from chat import providers as chat_providers
 
-from .routes import ProviderCreds, ProviderLookup, check_and_resolve, render_config, render_env
+from .routes import ProviderCreds, ProviderLookup, check_and_resolve, follows_running, render_config, render_env
 
 logger = logging.getLogger(__name__)
 
 _DEFAULT_DIR = Path(__file__).resolve().parent.parent / "litellm"
+
+CONFIG_HASH_LABEL = "llm-dock.litellm-config"
 
 
 def routes_dir() -> Path:
@@ -48,13 +52,49 @@ def _atomic_write(path: Path, body: str, mode: int) -> None:
         raise
 
 
+def _snapshot_path(service_name: str) -> Path:
+    return service_dir(service_name) / "running.json"
+
+
+def read_running_snapshot(service_name: str) -> Optional[Set[str]]:
+    try:
+        return set(json.loads(_snapshot_path(service_name).read_text()))
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def write_running_snapshot(service_name: str, running: Set[str]) -> bool:
+    """The follower is the only writer; rendering only reads it, so a compose
+    rebuild never needs Docker. Returns whether the snapshot changed."""
+    if read_running_snapshot(service_name) == running:
+        return False
+    _atomic_write(_snapshot_path(service_name), json.dumps(sorted(running)), 0o644)
+    return True
+
+
+def restore_running_snapshot(service_name: str, previous: Optional[Set[str]]) -> None:
+    if previous is None:
+        _snapshot_path(service_name).unlink(missing_ok=True)
+    else:
+        _atomic_write(_snapshot_path(service_name), json.dumps(sorted(previous)), 0o644)
+
+
+def config_hash(service_name: str) -> str:
+    directory = service_dir(service_name)
+    digest = hashlib.sha256()
+    for name in ("config.yaml", "gateway.env"):
+        digest.update((directory / name).read_bytes())
+    return digest.hexdigest()[:16]
+
+
 def ensure(
     service_name: str,
     config: Dict[str, Any],
     services_db: Dict[str, Any],
     lookup: ProviderLookup = provider_lookup,
 ) -> Tuple[Path, Path, List[str]]:
-    resolved, warnings = check_and_resolve(config.get("routes"), services_db, lookup)
+    running = read_running_snapshot(service_name) if follows_running(config) else None
+    resolved, warnings = check_and_resolve(config.get("routes"), services_db, lookup, running)
     directory = service_dir(service_name)
     _atomic_write(directory / "config.yaml", render_config(resolved), 0o644)
     # gateway.env holds the master key and every upstream key.
@@ -75,6 +115,8 @@ def compose_context(service_name: str, config: Dict[str, Any], services_db: Dict
         "api_key": config["api_key"],
         "gateway_config": str(gateway_config),
         "gateway_env": str(gateway_env),
+        "config_label": CONFIG_HASH_LABEL,
+        "config_hash": config_hash(service_name),
     }
 
 
