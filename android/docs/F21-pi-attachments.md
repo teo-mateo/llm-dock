@@ -109,7 +109,7 @@ so leaving it sends the share to the normal picker.
 - [x] A shared draft stages its images and merges its text.
 - [x] A shared draft with blank text keeps the draft.
 - [x] A shared draft over the cap refuses the rest; an oversized shared image is refused while the rest stage.
-- [ ] On a device, a share from a real content provider stages into the open session composer.
+- [x] On a real device, a share from a real content provider is read, imported, and reaches the open session (three repeats; see the real-device notes). The staged chip itself was screenshotted on the emulator through the picker path, not on the phone — on the phone each shared image was sent before it could be captured.
 
 ---
 
@@ -160,18 +160,31 @@ Dashboard: `/v1/attachments` returned any id's bytes without checking the row's 
 the send path enforced ownership. Now a foreign id is `unknown_attachment`, tested in both directions
 (`test_attachment_fetch_refuses_an_attachment_of_another_session` fails against the previous line).
 
+**Real-device share intake (R6), 2026-12-05, OnePlus 13R (Android 16) against the live dashboard.**
+A 15,342 B JPEG indexed as a genuine MediaProvider row was shared from the OnePlus Gallery
+(*open image → Share → LLM-DockChat*) into a session screen that was already open on that session,
+three times. Each time: the app read the URI, imported it to 11,099 B (the importer's q85 re-encode),
+uploaded it with `session_id` set to the open session, and the message reached pi — `pi_commands`
+three × `send_message_images`, `ok=1 outcome=done`, mirrored as `{"text":"","image_count":1,
+"origin":"extension"}`, and rendered on the phone as an image-only `+1 image` bubble.
+
+That also corrects a wrong attribution made earlier in this feature's own notes, and it matters for
+whoever re-runs this test. The AVD attempts and one `adb shell am start -a android.intent.action.SEND
+--grant-read-uri-permission` attempt on the phone all produced the app's typed *"That image could not
+be read"* card, and were blamed on synthetic MediaStore rows. That was wrong: on this phone the row was
+real and provably readable (`content read` on the URI returned the file's full 15,342 bytes), and the
+shell-launched share still failed. **The discriminator is the sender, not the row** — the app declares
+no media permissions and lives entirely on the share's URI grant, which a real sharing app conveys and
+an `am start` from shell does not. Drive this test from a real gallery app; `am start` cannot produce a
+readable share on current Android.
+
 Outstanding, named rather than glossed:
 
 - **Camera leg (R1).** `Take photo` was never exercised; it shares the intake path with the picker, but
   no device evidence exists for the `TakePicture` contract.
 - **Cap refusals on device (R3).** JVM-only.
-- **Share intake on device (R6).** Attempted four times with MediaStore URIs built over `adb shell
-  content insert`, with and without `--grant-read-uri-permission`. Every attempt surfaced the app's own
-  typed card — *"Couldn't share that — That image could not be read"* — and fell back to the
-  share-target picker, with no upload reaching the dashboard. The app declares no media permissions
-  (correct: it relies on the share's URI grant), and these synthetic AVD rows are not openable by
-  another app, so the harness cannot produce a readable share. Needs a share from a real content
-  provider; the fallback behaviour itself is correct, not a defect.
+- **The staged chip on a real display.** Proven on the emulator through the picker; on the phone every
+  shared image was sent before its chip could be screenshotted.
 - **Images inside the bubble.** Count-only rendering is the plan's R4, not a gap: no attachment ids or
   bytes appear in the mirror event and no dashboard route serves attachment bytes to a client
   (`/v1/attachments` is dashboard→extension over the Unix socket). Rendering the picture would need ids
