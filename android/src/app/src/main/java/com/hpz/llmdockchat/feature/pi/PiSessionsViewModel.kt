@@ -7,10 +7,12 @@ import com.hpz.llmdockchat.core.error.displayMessage
 import com.hpz.llmdockchat.core.net.appError
 import com.hpz.llmdockchat.data.PiSessionDeleteRepository
 import com.hpz.llmdockchat.data.PiSessionsRepository
+import com.hpz.llmdockchat.data.PiSessionsState
 import com.hpz.llmdockchat.data.model.PiSession
 import com.hpz.llmdockchat.data.model.PiSessionKey
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -77,21 +79,23 @@ internal class PiSessionsViewModel(
         val sessions = (state as? PiSessionsUiState.Loaded)?.sessions.orEmpty()
         piCacheLabels(usage, sessions) { cachedBytes(usage, it) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PiCacheLabels())
-    private var started = false
     private var undoJob: Job? = null
 
-    fun start() {
-        if (started) return
-        started = true
-        viewModelScope.launch {
-            repository.streamWithStatus().collect { update ->
-                _state.value = PiSessionsUiState.Loaded(
-                    sessions = update.sessions,
-                    stale = update.stale,
-                    pendingUndo = (_state.value as? PiSessionsUiState.Loaded)?.pendingUndo,
-                )
-            }
-        }
+    /**
+     * The session stream as a bare flow — the collector's scope owns how long
+     * it stays connected. The Pi tab collects it from a composition-owned
+     * `LaunchedEffect` (AppNavHost), so leaving the tab closes the socket
+     * while this ViewModel — cached across the switch — keeps the last rows.
+     */
+    fun observeSessionsStream(): Flow<PiSessionsState> = repository.streamWithStatus()
+
+    /** What the tab's collector feeds back; see [observeSessionsStream]. */
+    fun applySessionsUpdate(update: PiSessionsState) {
+        _state.value = PiSessionsUiState.Loaded(
+            sessions = update.sessions,
+            stale = update.stale,
+            pendingUndo = (_state.value as? PiSessionsUiState.Loaded)?.pendingUndo,
+        )
     }
 
     fun toggleProject(section: PiSection, project: String) {
