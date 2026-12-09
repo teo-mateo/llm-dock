@@ -1,14 +1,14 @@
 package com.hpz.llmdockchat.data.model
 
 /**
- * The eight engines the dashboard colour-codes its badges by, plus
+ * The engines the dashboard colour-codes its badges by, plus
  * [Engine.OPEN_ROUTER] / [Engine.PROVIDER] for a hosted model and [Engine.UNKNOWN] for a service it
  * cannot classify — a thread pointing at a deleted or renamed service must still
- * render, unstyled, not crash the row. The eight are every engine the dashboard
+ * render, unstyled, not crash the row. These are every engine the dashboard
  * renders a compose template for (`dashboard/flag_metadata.py`); a service on any
  * of them is chat-capable once its `kind` is chat.
  */
-enum class Engine { LLAMA_CPP, IK_LLAMA_CPP, VLLM, DS4, TABBYAPI, NINFER, SGLANG, MAYA, OPEN_ROUTER, PROVIDER, UNKNOWN }
+enum class Engine { LLAMA_CPP, IK_LLAMA_CPP, VLLM, DS4, TABBYAPI, NINFER, SGLANG, MAYA, BASALT, OPEN_ROUTER, PROVIDER, UNKNOWN }
 
 /**
  * Maps the dashboard's `template_type` — the authoritative engine id carried on
@@ -26,6 +26,7 @@ fun engineFromTemplateType(templateType: String?): Engine? = when (templateType)
     "ninfer" -> Engine.NINFER
     "sglang" -> Engine.SGLANG
     "maya" -> Engine.MAYA
+    "basalt" -> Engine.BASALT
     else -> null
 }
 
@@ -48,6 +49,7 @@ val ModelRef.engine: Engine
             serviceName.startsWith("ninfer-") -> Engine.NINFER
             serviceName.startsWith("sglang-") -> Engine.SGLANG
             serviceName.startsWith("maya-") -> Engine.MAYA
+            serviceName.startsWith("basalt-") -> Engine.BASALT
             else -> Engine.UNKNOWN
         }
     }

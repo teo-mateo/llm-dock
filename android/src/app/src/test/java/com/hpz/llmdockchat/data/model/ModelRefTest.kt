@@ -42,6 +42,11 @@ class ModelRefTest {
     }
 
     @Test
+    fun `a basalt- prefix is the basalt engine`() {
+        assertEquals(Engine.BASALT, parseModelRef("basalt-inkling-2-mini-nvfp4").engine)
+    }
+
+    @Test
     fun `an openrouter model is the open-router engine regardless of its id`() {
         assertEquals(Engine.OPEN_ROUTER, parseModelRef("openrouter:anthropic/claude-sonnet-5").engine)
     }
