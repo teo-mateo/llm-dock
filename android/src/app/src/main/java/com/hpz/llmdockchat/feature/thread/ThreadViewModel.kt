@@ -918,6 +918,10 @@ private class TurnAccumulator(
     private var parseWarning: ParseWarning? = null
     private var dirty = false
 
+    // tool_call_pending is the only frame carrying an index, and indices restart
+    // each round, so a slot may take a repeat only while it holds neither call nor result.
+    private val pendingSlotByIndex = mutableMapOf<Int, Int>()
+
     var runId: String? = seedRunId
         private set
 
@@ -951,10 +955,7 @@ private class TurnAccumulator(
         markDirty()
         when (event) {
             is RunEvent.RunStarted -> runId = event.runId
-            is RunEvent.ToolCallPending -> toolCalls += StreamingToolCall(
-                name = event.name.substringAfter(TOOL_NAMESPACE, event.name),
-                serverId = event.name.substringBefore(TOOL_NAMESPACE).takeIf { TOOL_NAMESPACE in event.name },
-            )
+            is RunEvent.ToolCallPending -> pendingCall(event)
             is RunEvent.ToolCall -> upsertCall(event)
             is RunEvent.ToolResult -> completeCall(event)
             is RunEvent.ParseWarning ->
@@ -965,16 +966,28 @@ private class TurnAccumulator(
         }
     }
 
+    private fun pendingCall(event: RunEvent.ToolCallPending) {
+        val name = event.name.substringAfter(TOOL_NAMESPACE, event.name)
+        val serverId = event.name.substringBefore(TOOL_NAMESPACE).takeIf { TOOL_NAMESPACE in event.name }
+        val position = pendingSlotByIndex[event.index]
+        if (position != null && toolCalls[position].arguments == null && toolCalls[position].result == null) {
+            toolCalls[position] = toolCalls[position].copy(name = name, serverId = serverId)
+            return
+        }
+        toolCalls += StreamingToolCall(name, serverId, null, null)
+        pendingSlotByIndex[event.index] = toolCalls.lastIndex
+    }
+
     private fun upsertCall(event: RunEvent.ToolCall) {
-        val slot = toolCalls.indexOfFirst { it.name == event.name && it.arguments == null }
+        val slot = toolCalls.indexOfFirst { it.name == event.name && it.arguments == null && it.result == null }
         val filled = StreamingToolCall(event.name, event.serverId, event.arguments, null)
         if (slot >= 0) toolCalls[slot] = filled else toolCalls += filled
     }
 
     private fun completeCall(event: RunEvent.ToolResult) {
-        val slot = toolCalls.indexOfLast { it.name == event.name && it.result == null }
+        val slot = toolCalls.indexOfFirst { it.name == event.name && it.result == null }
         if (slot >= 0) {
-            toolCalls[slot] = toolCalls[slot].copy(result = event.result, arguments = toolCalls[slot].arguments)
+            toolCalls[slot] = toolCalls[slot].copy(result = event.result)
         } else {
             toolCalls += StreamingToolCall(event.name, event.serverId, null, event.result)
         }

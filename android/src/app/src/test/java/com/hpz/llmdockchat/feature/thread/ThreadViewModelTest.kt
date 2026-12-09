@@ -334,6 +334,88 @@ class ThreadViewModelTest {
     }
 
     @Test
+    fun `repeated pending frames for one index stay one card`() = threadTest {
+        conversation()
+        transport.payloads = listOf(
+            RUN_STARTED,
+            """{"type": "tool_call_pending", "index": 0, "name": "sympy-math__diff"}""",
+            """{"type": "tool_call_pending", "index": 0, "name": "sympy-math__differentiate"}""",
+            """{"type": "tool_call_pending", "index": 0, "name": "sympy-math__differentiate", "args_len": 700}""",
+            """{"type": "tool_call", "name": "differentiate", "arguments": {"expression": "x**3"}, "server_id": "sympy-math"}""",
+            """{"type": "tool_result", "name": "differentiate", "result": "3*x**2", "server_id": "sympy-math"}""",
+        )
+        transport.stayOpen = true
+        val viewModel = viewModel()
+        viewModel.load()
+        viewModel.awaitLoaded()
+        viewModel.onComposerChange("differentiate")
+        viewModel.send()
+
+        val calls = viewModel.awaitState { it.thread.streaming?.toolCalls?.lastOrNull()?.result != null }
+            .thread.streaming!!.toolCalls
+        assertEquals(1, calls.size)
+        assertEquals("differentiate", calls.single().name)
+        assertEquals("sympy-math", calls.single().serverId)
+        assertTrue(calls.single().arguments!!.contains("x**3"))
+        assertEquals("3*x**2", calls.single().result)
+    }
+
+    @Test
+    fun `two same-name calls keep their results in arrival order`() = threadTest {
+        conversation()
+        transport.payloads = listOf(
+            RUN_STARTED,
+            """{"type": "tool_call_pending", "index": 0, "name": "fs__read_file"}""",
+            """{"type": "tool_call_pending", "index": 1, "name": "fs__read_file"}""",
+            """{"type": "tool_call", "name": "read_file", "arguments": {"path": "/a"}, "server_id": "fs"}""",
+            """{"type": "tool_result", "name": "read_file", "result": "AAA", "server_id": "fs"}""",
+            """{"type": "tool_call", "name": "read_file", "arguments": {"path": "/b"}, "server_id": "fs"}""",
+            """{"type": "tool_result", "name": "read_file", "result": "BBB", "server_id": "fs"}""",
+        )
+        transport.stayOpen = true
+        val viewModel = viewModel()
+        viewModel.load()
+        viewModel.awaitLoaded()
+        viewModel.onComposerChange("read both")
+        viewModel.send()
+
+        val calls = viewModel.awaitState {
+            it.thread.streaming?.toolCalls?.let { calls -> calls.size == 2 && calls.last().result != null } == true
+        }.thread.streaming!!.toolCalls
+        assertEquals(listOf("AAA", "BBB"), calls.map { it.result })
+        assertTrue(calls[0].arguments!!.contains("/a"))
+        assertTrue(calls[1].arguments!!.contains("/b"))
+    }
+
+    @Test
+    fun `a second round reusing index zero gets a fresh card`() = threadTest {
+        conversation()
+        transport.payloads = listOf(
+            RUN_STARTED,
+            """{"type": "tool_call_pending", "index": 0, "name": "fs__read_file"}""",
+            """{"type": "tool_call", "name": "read_file", "arguments": {"path": "/a"}, "server_id": "fs"}""",
+            """{"type": "tool_result", "name": "read_file", "result": "AAA", "server_id": "fs"}""",
+            // Second round — the wire index restarts at 0.
+            """{"type": "tool_call_pending", "index": 0, "name": "fs__read_file"}""",
+            """{"type": "tool_call", "name": "read_file", "arguments": {"path": "/b"}, "server_id": "fs"}""",
+            """{"type": "tool_result", "name": "read_file", "result": "BBB", "server_id": "fs"}""",
+        )
+        transport.stayOpen = true
+        val viewModel = viewModel()
+        viewModel.load()
+        viewModel.awaitLoaded()
+        viewModel.onComposerChange("read both")
+        viewModel.send()
+
+        val calls = viewModel.awaitState {
+            it.thread.streaming?.toolCalls?.let { calls -> calls.size == 2 && calls.last().result != null } == true
+        }.thread.streaming!!.toolCalls
+        assertEquals(listOf("AAA", "BBB"), calls.map { it.result })
+        assertTrue(calls[0].arguments!!.contains("/a"))
+        assertTrue(calls[1].arguments!!.contains("/b"))
+    }
+
+    @Test
     fun `a parse warning is carried on the turn`() = threadTest {
         conversation()
         transport.payloads = listOf(
