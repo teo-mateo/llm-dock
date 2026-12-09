@@ -221,7 +221,9 @@ fun AppNavHost(
                     val state by viewModel.state.collectAsState()
                     val cacheLabels by viewModel.cacheLabels.collectAsState()
                     val projectToggles by viewModel.projectToggles.collectAsState()
-                    LaunchedEffect(Unit) { viewModel.start() }
+                    LaunchedEffect(Unit) {
+                        viewModel.observeSessionsStream().collect { viewModel.applySessionsUpdate(it) }
+                    }
                     PiSessionsScreen(
                         state = state,
                         cacheLabels = cacheLabels,

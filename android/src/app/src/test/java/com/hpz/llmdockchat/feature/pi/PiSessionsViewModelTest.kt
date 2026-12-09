@@ -7,19 +7,39 @@ import com.hpz.llmdockchat.testing.FakePiSessionDeleteRepository
 import com.hpz.llmdockchat.testing.FakeSseTransport
 import com.hpz.llmdockchat.testing.MainDispatcherRule
 import com.hpz.llmdockchat.testing.ScriptedSseTransport
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 class PiSessionsViewModelTest {
     @get:Rule
     val mainDispatcher = MainDispatcherRule()
+
+    private lateinit var screenScope: CoroutineScope
+
+    @Before
+    fun setUpScreenScope() {
+        screenScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    }
+
+    @After
+    fun tearDownScreenScope() {
+        screenScope.cancel()
+    }
 
     private fun sessionFields(
         id: String,
@@ -66,6 +86,16 @@ class PiSessionsViewModelTest {
         undoWindowMs: Long = 0L,
     ) = PiSessionsViewModel(repository, deletes, undoWindowMs)
 
+    /**
+     * What the Pi tab's `LaunchedEffect` does — collect the session stream and
+     * feed it back into the ViewModel. Production owns this at the composition
+     * boundary (see [PiSessionsViewModel.observeSessionsStream] for why); a
+     * plain unit test has no composition, so it wires the same line by hand.
+     */
+    private fun PiSessionsViewModel.startStreamsLikeTheScreenWould() {
+        screenScope.launch { observeSessionsStream().collect { applySessionsUpdate(it) } }
+    }
+
     @Test
     fun `starts loading`() {
         val viewModel = viewModel(PiSessionsRepository(FakeSseTransport()))
@@ -77,7 +107,7 @@ class PiSessionsViewModelTest {
         val transport = FakeSseTransport()
         transport.payloads = listOf(snapshotJson())
         val viewModel = viewModel(PiSessionsRepository(transport))
-        viewModel.start()
+        viewModel.startStreamsLikeTheScreenWould()
 
         val loaded = settle(viewModel)
         assertEquals(listOf("live"), loaded.live.map { it.key.sessionId })
@@ -99,7 +129,7 @@ class PiSessionsViewModelTest {
             """.trimIndent(),
         )
         val viewModel = viewModel(PiSessionsRepository(transport))
-        viewModel.start()
+        viewModel.startStreamsLikeTheScreenWould()
 
         val loaded = runBlocking {
             withTimeout(5_000) {
@@ -117,7 +147,7 @@ class PiSessionsViewModelTest {
         transport.script(ScriptedSseTransport.Leg(failWith = RuntimeException("down")))
         transport.whenScriptRunsOut = { ScriptedSseTransport.Leg(park = true) }
         val viewModel = viewModel(PiSessionsRepository(transport))
-        viewModel.start()
+        viewModel.startStreamsLikeTheScreenWould()
 
         val loaded = settle(viewModel)
         assertTrue(loaded.stale)
@@ -126,14 +156,65 @@ class PiSessionsViewModelTest {
     }
 
     @Test
-    fun `start is idempotent`() {
+    fun `the ViewModel does not subscribe by itself`() = runBlocking {
         val transport = FakeSseTransport()
         transport.payloads = listOf(snapshotJson())
-        val viewModel = viewModel(PiSessionsRepository(transport))
-        viewModel.start()
-        viewModel.start()
+        viewModel(PiSessionsRepository(transport))
 
-        assertEquals(1, transport.requests.size)
+        delay(300)
+        assertEquals("nothing subscribed, so nothing should have connected", 0, transport.requests.size)
+    }
+
+    @Test
+    fun `cancelling the screen's collector closes the socket and nothing resubscribes`() = runBlocking {
+        val transport = FakeSseTransport().apply { stayOpen = true }
+        transport.payloads = listOf(snapshotJson())
+        val viewModel = viewModel(PiSessionsRepository(transport))
+
+        val job = launch { viewModel.observeSessionsStream().collect { viewModel.applySessionsUpdate(it) } }
+        withTimeout(5_000) { transport.parked.await() }
+
+        job.cancel()
+        withTimeout(5_000) { transport.cancelled.await() }
+
+        delay(300)
+        assertEquals("the stream resubscribed after the screen went away", 1, transport.requests.size)
+    }
+
+    @Test
+    fun `re-collecting shows the cached rows instead of a Loading flash`() = runBlocking {
+        val transport = FakeSseTransport().apply { stayOpen = true }
+        transport.payloads = listOf(snapshotJson())
+        val viewModel = viewModel(PiSessionsRepository(transport))
+
+        val first = launch { viewModel.observeSessionsStream().collect { viewModel.applySessionsUpdate(it) } }
+        withTimeout(5_000) { viewModel.state.first { it is PiSessionsUiState.Loaded } }
+
+        first.cancel()
+        withTimeout(5_000) { transport.cancelled.await() }
+
+        val cached = viewModel.state.value as PiSessionsUiState.Loaded
+        assertEquals(listOf("live"), cached.live.map { it.key.sessionId })
+
+        transport.payloads = listOf(
+            """
+                {"type":"snapshot","sessions":[
+                    {${sessionFields("live", "live-one", "/repo/live", true, 2000, 22.5)}},
+                    {${sessionFields("ended", "ended-one", "/repo/ended", false, 1000, null)}},
+                    {${sessionFields("live2", "live-two", "/repo/live2", true, 3000, null)}}
+                ]}
+            """.trimIndent(),
+        )
+        val second = launch { viewModel.observeSessionsStream().collect { viewModel.applySessionsUpdate(it) } }
+        val updated = withTimeout(5_000) {
+            viewModel.state.first { state ->
+                state is PiSessionsUiState.Loaded && state.live.any { it.key.sessionId == "live2" }
+            }
+        } as PiSessionsUiState.Loaded
+        assertEquals(listOf("live", "live2"), updated.live.map { it.key.sessionId }.sorted())
+        assertEquals(2, transport.requests.size)
+
+        second.cancel()
     }
 
     private fun swipeAndSettle(
@@ -143,7 +224,7 @@ class PiSessionsViewModelTest {
         transport.payloads = listOf(snapshotJson())
         val deletes = FakePiSessionDeleteRepository()
         val viewModel = viewModel(PiSessionsRepository(transport), deletes, undoWindowMs)
-        viewModel.start()
+        viewModel.startStreamsLikeTheScreenWould()
         return Triple(viewModel, settle(viewModel), deletes)
     }
 
@@ -232,7 +313,7 @@ class PiSessionsViewModelTest {
             """.trimIndent(),
         )
         val viewModel = viewModel(PiSessionsRepository(transport))
-        viewModel.start()
+        viewModel.startStreamsLikeTheScreenWould()
 
         val loaded = settle(viewModel)
         assertTrue(loaded.tree.live.isEmpty())
@@ -254,7 +335,7 @@ class PiSessionsViewModelTest {
             """.trimIndent(),
         )
         val viewModel = viewModel(PiSessionsRepository(transport), undoWindowMs = 60_000L)
-        viewModel.start()
+        viewModel.startStreamsLikeTheScreenWould()
         val loaded = settle(viewModel)
 
         viewModel.deleteWithUndo(loaded.tree.live.single().roots.single().session)
