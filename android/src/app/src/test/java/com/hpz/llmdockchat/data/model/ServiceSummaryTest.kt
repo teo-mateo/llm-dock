@@ -93,6 +93,14 @@ class ServiceSummaryTest {
     }
 
     @Test
+    fun `a basalt service is chat-capable by template_type and by prefix`() {
+        val byType = ServiceSummary("basalt-inkling-2-mini-nvfp4", "running", "chat", templateType = "basalt")
+        assertEquals(Engine.BASALT, byType.engine)
+        assertTrue(byType.isChatCapable)
+        assertEquals(Engine.BASALT, ServiceSummary("basalt-deepseek-v41-flash", "running", "chat").engine)
+    }
+
+    @Test
     fun `template_type is authoritative over the name prefix, and null falls back to it`() {
         // The engine that selected the compose template beats a display name a
         // rename could have changed.
@@ -117,6 +125,7 @@ class ServiceSummaryTest {
         assertEquals(Engine.NINFER, engineFromTemplateType("ninfer"))
         assertEquals(Engine.SGLANG, engineFromTemplateType("sglang"))
         assertEquals(Engine.MAYA, engineFromTemplateType("maya"))
+        assertEquals(Engine.BASALT, engineFromTemplateType("basalt"))
         assertEquals(null, engineFromTemplateType("something-new"))
         assertEquals(null, engineFromTemplateType(null))
     }

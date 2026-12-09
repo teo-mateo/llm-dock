@@ -49,6 +49,9 @@ data class LlmColors(
     val engineDs4: ChipColors,
     val engineSglang: ChipColors,
     val engineMaya: ChipColors,
+    // The dashboard's EngineBadge.jsx ships no dedicated basalt colour — it
+    // renders basalt with NEUTRAL, and this token matches that pair.
+    val engineBasalt: ChipColors,
     val engineIkLlamaCpp: ChipColors,
     val engineTabbyapi: ChipColors,
     val engineNinfer: ChipColors,
@@ -90,6 +93,7 @@ val DarkLlmColors = LlmColors(
     engineDs4 = ChipColors(Color(0x4DEA580C), Color(0xFFFDBA74)),
     engineSglang = ChipColors(Color(0x4D0284C7), Color(0xFF38BDF8)),
     engineMaya = ChipColors(Color(0x409333EA), Color(0xFFD8B4FE)),
+    engineBasalt = ChipColors(Color(0x4D4B5563), Color(0xFF9CA3AF)),
     engineIkLlamaCpp = ChipColors(Color(0x4D0D9488), Color(0xFF5EEAD4)),
     engineTabbyapi = ChipColors(Color(0x4DDB2777), Color(0xFFF9A8D4)),
     engineNinfer = ChipColors(Color(0x4D65A30D), Color(0xFFBEF264)),
@@ -127,6 +131,7 @@ val LightLlmColors = LlmColors(
     engineDs4 = ChipColors(Color(0x1FEA580C), Color(0xFFC2410C)),
     engineSglang = ChipColors(Color(0x1F0284C7), Color(0xFF0369A1)),
     engineMaya = ChipColors(Color(0x1F9333EA), Color(0xFF7E22CE)),
+    engineBasalt = ChipColors(Color(0x1F64748B), Color(0xFF475569)),
     engineIkLlamaCpp = ChipColors(Color(0x1F0D9488), Color(0xFF0F766E)),
     engineTabbyapi = ChipColors(Color(0x1FDB2777), Color(0xFFBE185D)),
     engineNinfer = ChipColors(Color(0x1F65A30D), Color(0xFF4D7C0F)),

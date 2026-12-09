@@ -240,6 +240,7 @@ private fun Engine.label(): String = when (this) {
     Engine.NINFER -> "NInfer"
     Engine.SGLANG -> "SGLang"
     Engine.MAYA -> "Maya"
+    Engine.BASALT -> "Basalt"
     Engine.OPEN_ROUTER -> "OpenRouter"
     Engine.PROVIDER -> "Provider"
     Engine.UNKNOWN -> "Unknown"

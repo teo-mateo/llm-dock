@@ -674,6 +674,7 @@ private fun EngineChip(engine: Engine, isRunning: Boolean, modifier: Modifier = 
         Engine.DS4 -> colors.engineDs4
         Engine.SGLANG -> colors.engineSglang
         Engine.MAYA -> colors.engineMaya
+        Engine.BASALT -> colors.engineBasalt
         Engine.IK_LLAMA_CPP -> colors.engineIkLlamaCpp
         Engine.TABBYAPI -> colors.engineTabbyapi
         Engine.NINFER -> colors.engineNinfer
@@ -729,6 +730,7 @@ internal fun engineLabel(engine: Engine): String = when (engine) {
     Engine.NINFER -> "ninfer"
     Engine.SGLANG -> "SGLang"
     Engine.MAYA -> "Maya"
+    Engine.BASALT -> "Basalt"
     Engine.OPEN_ROUTER -> "open router"
     Engine.PROVIDER -> "api"
     Engine.UNKNOWN -> "?"
