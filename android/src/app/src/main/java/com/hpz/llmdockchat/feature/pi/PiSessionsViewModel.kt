@@ -81,15 +81,9 @@ internal class PiSessionsViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PiCacheLabels())
     private var undoJob: Job? = null
 
-    /**
-     * The session stream as a bare flow — the collector's scope owns how long
-     * it stays connected. The Pi tab collects it from a composition-owned
-     * `LaunchedEffect` (AppNavHost), so leaving the tab closes the socket
-     * while this ViewModel — cached across the switch — keeps the last rows.
-     */
+    /** The collector owns the connection lifetime — never collect this in viewModelScope. */
     fun observeSessionsStream(): Flow<PiSessionsState> = repository.streamWithStatus()
 
-    /** What the tab's collector feeds back; see [observeSessionsStream]. */
     fun applySessionsUpdate(update: PiSessionsState) {
         _state.value = PiSessionsUiState.Loaded(
             sessions = update.sessions,

@@ -7,24 +7,39 @@ import com.hpz.llmdockchat.testing.FakePiSessionDeleteRepository
 import com.hpz.llmdockchat.testing.FakeSseTransport
 import com.hpz.llmdockchat.testing.MainDispatcherRule
 import com.hpz.llmdockchat.testing.ScriptedSseTransport
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 class PiSessionsViewModelTest {
     @get:Rule
     val mainDispatcher = MainDispatcherRule()
+
+    private lateinit var screenScope: CoroutineScope
+
+    @Before
+    fun setUpScreenScope() {
+        screenScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    }
+
+    @After
+    fun tearDownScreenScope() {
+        screenScope.cancel()
+    }
 
     private fun sessionFields(
         id: String,
@@ -77,9 +92,8 @@ class PiSessionsViewModelTest {
      * boundary (see [PiSessionsViewModel.observeSessionsStream] for why); a
      * plain unit test has no composition, so it wires the same line by hand.
      */
-    @OptIn(DelicateCoroutinesApi::class)
     private fun PiSessionsViewModel.startStreamsLikeTheScreenWould() {
-        GlobalScope.launch(Dispatchers.Main) { observeSessionsStream().collect { applySessionsUpdate(it) } }
+        screenScope.launch { observeSessionsStream().collect { applySessionsUpdate(it) } }
     }
 
     @Test
@@ -160,9 +174,6 @@ class PiSessionsViewModelTest {
         val job = launch { viewModel.observeSessionsStream().collect { viewModel.applySessionsUpdate(it) } }
         withTimeout(5_000) { transport.parked.await() }
 
-        // What leaving the PI tab does to the composition — deliberately NOT
-        // clearing the ViewModel: the tab-switch idiom caches it across the
-        // switch, exactly as it does on device.
         job.cancel()
         withTimeout(5_000) { transport.cancelled.await() }
 
@@ -179,16 +190,12 @@ class PiSessionsViewModelTest {
         val first = launch { viewModel.observeSessionsStream().collect { viewModel.applySessionsUpdate(it) } }
         withTimeout(5_000) { viewModel.state.first { it is PiSessionsUiState.Loaded } }
 
-        // Leaving the tab: the collector's scope goes away, the ViewModel stays.
         first.cancel()
         withTimeout(5_000) { transport.cancelled.await() }
 
-        // Coming back: before the new stream says anything, the cached rows
-        // must still be on screen — a Loading flash here is the regression.
         val cached = viewModel.state.value as PiSessionsUiState.Loaded
         assertEquals(listOf("live"), cached.live.map { it.key.sessionId })
 
-        // The re-collected stream is live, not a zombie: a fresh snapshot lands.
         transport.payloads = listOf(
             """
                 {"type":"snapshot","sessions":[

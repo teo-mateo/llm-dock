@@ -221,8 +221,6 @@ fun AppNavHost(
                     val state by viewModel.state.collectAsState()
                     val cacheLabels by viewModel.cacheLabels.collectAsState()
                     val projectToggles by viewModel.projectToggles.collectAsState()
-                    // Composition-owned: leaving the tab cancels this and closes
-                    // the socket; the ViewModel keeps the last rows for next time.
                     LaunchedEffect(Unit) {
                         viewModel.observeSessionsStream().collect { viewModel.applySessionsUpdate(it) }
                     }
