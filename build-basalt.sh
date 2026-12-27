@@ -18,7 +18,7 @@ GREEN='\033[0;32m'
 NC='\033[0m'
 
 BASALT_REPO="https://github.com/jesdga95/basalt.git"
-BASALT_COMMIT="${BASALT_COMMIT:-ff0b978d2ee9ff195d113b6feb80961b2d2f99ef}"
+BASALT_COMMIT="${BASALT_COMMIT:-14a54d72362ff3c92d15acc19fd3054cf20bc3b6}"
 BASALT_IMAGE="${BASALT_IMAGE:-llm-dock-basalt}"
 CUDA_TAG="${CUDA_TAG:-13.0.2}"
 
